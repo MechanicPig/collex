@@ -1,5 +1,5 @@
-#ifndef COLLEX_IDENTITY_H
-#define COLLEX_IDENTITY_H
+#ifndef COLLEX_IDENTITY_DICT_H
+#define COLLEX_IDENTITY_DICT_H
 #include <Python.h>
 
 typedef struct {
@@ -17,8 +17,6 @@ typedef struct {
     Py_ssize_t filled;  /* Active slots plus deletion markers. */
     size_t version;
 } IdentityTableObject;
-
-int identity_set_ready(PyObject *, PyObject *);
 
 PyObject *identity_value_ref(IdentityTableObject *, PyObject *);
 IdentityTableObject *identity_copy_exact(IdentityTableObject *);

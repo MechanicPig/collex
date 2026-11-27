@@ -1,6 +1,6 @@
 /* Dictionary views adapted from CPython's Objects/dictobject.c.
    See LICENSE.cpython for the upstream license. */
-#include "table.h"
+#include "dict.h"
 
 typedef struct {
     PyObject_HEAD

@@ -21,7 +21,7 @@ setup(
                 'src/collex/_identity/views.c',
                 'src/collex/_identity/set.c',
             ],
-            depends=['src/collex/_identity/table.h'],
+            depends=['src/collex/_identity/dict.h'],
         ),
         Extension('collex._proxy', ['src/collex/proxy.c']),
     ],

@@ -1,4 +1,4 @@
-#include "table.h"
+#include "dict.h"
 
 static PyTypeObject IdentityDictType;
 
@@ -832,6 +832,8 @@ static PyTypeObject IdentityDictType = {
     .tp_init = identity_init,
     .tp_new = identity_new,
 };
+
+int identity_set_ready(PyObject *module, PyObject *abc);
 
 static struct PyModuleDef identity_module = {
     PyModuleDef_HEAD_INIT,
