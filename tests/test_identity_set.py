@@ -16,6 +16,7 @@ def test_identity_set_keeps_equal_unhashable_objects_separate() -> None:
     assert first in values and second in values and missing not in values
     assert set(map(id, values)) == {id(first), id(second)}
     assert not hasattr(values, '__reversed__')
+    assert type(iter(values)).__name__ == 'idset_iterator'
     assert IdentitySet([first]) != IdentitySet([second])
     assert values == IdentitySet([second, first])
     assert repr(values) == 'IdentitySet({[1], [1]})'

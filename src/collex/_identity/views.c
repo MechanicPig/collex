@@ -100,7 +100,7 @@ static PyMethodDef iter_methods[] = {
 
 static PyTypeObject IdentityIteratorType = {
     PyVarObject_HEAD_INIT(NULL, 0)
-    .tp_name = "collex.identitydict_iterator",
+    .tp_name = "collex.iddict_iterator",
     .tp_basicsize = sizeof(IdentityIterator),
     .tp_dealloc = (destructor)iter_dealloc,
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_DISALLOW_INSTANTIATION,
@@ -476,7 +476,7 @@ static PyGetSetDef view_getset[] = {
 
 static PyTypeObject IdentityKeysType = {
     PyVarObject_HEAD_INIT(NULL, 0)
-    .tp_name = "collex.identitydict_keys",
+    .tp_name = "collex.iddict_keys",
     .tp_basicsize = sizeof(IdentityView),
     .tp_dealloc = (destructor)view_dealloc,
     .tp_repr = (reprfunc)view_repr,
@@ -494,7 +494,7 @@ static PyTypeObject IdentityKeysType = {
 
 static PyTypeObject IdentityItemsType = {
     PyVarObject_HEAD_INIT(NULL, 0)
-    .tp_name = "collex.identitydict_items",
+    .tp_name = "collex.iddict_items",
     .tp_basicsize = sizeof(IdentityView),
     .tp_dealloc = (destructor)view_dealloc,
     .tp_repr = (reprfunc)view_repr,
@@ -512,7 +512,7 @@ static PyTypeObject IdentityItemsType = {
 
 static PyTypeObject IdentityValuesType = {
     PyVarObject_HEAD_INIT(NULL, 0)
-    .tp_name = "collex.identitydict_values",
+    .tp_name = "collex.iddict_values",
     .tp_basicsize = sizeof(IdentityView),
     .tp_dealloc = (destructor)view_dealloc,
     .tp_repr = (reprfunc)view_repr,

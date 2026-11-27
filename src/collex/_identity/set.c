@@ -986,7 +986,7 @@ static PyMethodDef setiter_methods[] = {
 
 static PyTypeObject IdentitySetIteratorType = {
     PyVarObject_HEAD_INIT(NULL, 0)
-    .tp_name = "collex.identityset_iterator",
+    .tp_name = "collex.idset_iterator",
     .tp_basicsize = sizeof(IdentitySetIterator),
     .tp_dealloc = (destructor)setiter_dealloc,
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_DISALLOW_INSTANTIATION,

@@ -273,6 +273,10 @@ def test_identity_dictionary_views_follow_dict_protocol() -> None:
     a, b, c = object(), object(), object()
     mapping: IdentityDict[object, int] = IdentityDict([(a, 1), (b, 2)])
     keys, items, values = mapping.keys(), mapping.items(), mapping.values()
+    assert type(iter(mapping)).__name__ == 'iddict_iterator'
+    assert type(keys).__name__ == 'iddict_keys'
+    assert type(items).__name__ == 'iddict_items'
+    assert type(values).__name__ == 'iddict_values'
     mapping[c] = 3
     assert list(reversed(keys)) == [c, b, a]
     assert list(reversed(items)) == [(c, 3), (b, 2), (a, 1)]
