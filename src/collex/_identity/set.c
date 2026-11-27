@@ -1,75 +1,51 @@
 /* Identity-based set storage adapted from CPython 3.15.2's Objects/setobject.c.
    See LICENSE.cpython for the upstream license. */
 #include <Python.h>
+#include <stddef.h>
+#include <string.h>
 
-#define SET_MIN_SIZE 8
 #define LINEAR_PROBES 9
 #define PERTURB_SHIFT 5
 
 typedef struct {
-    PyObject **slots;  /* NULL selects the inline table. */
-    size_t capacity;
-    size_t used;
-    size_t fill;       /* Live slots plus deletion markers. */
-    size_t finger;     /* Next slot to try in pop(). */
-    PyObject *small[SET_MIN_SIZE];
-} IdentitySetTable;
-
-typedef struct {
-    PyObject_HEAD
-    IdentitySetTable table;
+    PySetObject base;
     size_t version;
 } IdentitySetObject;
 
 typedef struct {
     PyObject_HEAD
     IdentitySetObject *set;
-    size_t position;
-    size_t remaining;
+    Py_ssize_t position;
+    Py_ssize_t remaining;
     size_t version;
 } IdentitySetIterator;
 
 static PyObject deleted_key;
 
 static int
-slot_is_active(PyObject *key)
+slot_is_active(const setentry *slot)
 {
-    return key != NULL && key != &deleted_key;
+    return slot->key != NULL && slot->hash != -1;
 }
 
-static PyObject **
-table_slots(IdentitySetTable *table)
+static setentry *
+find_slot(setentry *table, size_t mask, PyObject *key, Py_hash_t hash, int insertion)
 {
-    return table->slots == NULL ? table->small : table->slots;
-}
-
-static size_t
-table_capacity(IdentitySetTable *table)
-{
-    return table->slots == NULL ? SET_MIN_SIZE : table->capacity;
-}
-
-static PyObject **
-find_slot(IdentitySetTable *table, PyObject *key, int insertion)
-{
-    PyObject **slots = table_slots(table);
-    size_t mask = table_capacity(table) - 1;
-    size_t perturb = (size_t)Py_HashPointer(key);
+    size_t perturb = (size_t)hash;
     size_t i = perturb & mask;
-    PyObject **dummy = NULL;
+    setentry *dummy = NULL;
 
     for (;;) {
         size_t probes = i + LINEAR_PROBES <= mask ? LINEAR_PROBES : 0;
-        PyObject **slot = &slots[i];
+        setentry *slot = &table[i];
         do {
-            PyObject *stored = *slot;
-            if (stored == NULL) {
+            if (slot->key == NULL) {
                 return dummy == NULL ? slot : dummy;
             }
-            if (stored == key) {
+            if (slot->key == key) {
                 return slot;
             }
-            if (insertion && stored == &deleted_key && dummy == NULL) {
+            if (insertion && slot->hash == -1 && dummy == NULL) {
                 dummy = slot;
             }
             ++slot;
@@ -80,68 +56,80 @@ find_slot(IdentitySetTable *table, PyObject *key, int insertion)
 }
 
 static void
-insert_at(IdentitySetTable *table, PyObject **slot, PyObject *key)
+reset_table(PySetObject *base)
 {
-    if (*slot == NULL) {
-        ++table->fill;
-    }
-    *slot = key;
-    ++table->used;
+    memset(base->smalltable, 0, sizeof(base->smalltable));
+    base->table = base->smalltable;
+    base->mask = PySet_MINSIZE - 1;
+    base->used = base->fill = base->finger = 0;
+    base->hash = -1;
 }
 
 static int
-rebuild_table(IdentitySetTable *table, size_t minimum)
+rebuild_table(PySetObject *base, size_t minimum)
 {
-    size_t capacity = SET_MIN_SIZE;
+    size_t capacity = PySet_MINSIZE;
     while (minimum >= capacity) {
-        if (capacity > (size_t)PY_SSIZE_T_MAX / sizeof(PyObject *) / 2) {
+        if (capacity > (size_t)PY_SSIZE_T_MAX / sizeof(setentry) / 2) {
             PyErr_NoMemory();
             return -1;
         }
         capacity *= 2;
     }
 
-    IdentitySetTable fresh = {0};
-    if (capacity > SET_MIN_SIZE) {
-        fresh.slots = PyMem_Calloc(capacity, sizeof(*fresh.slots));
-        if (fresh.slots == NULL) {
+    setentry small[PySet_MINSIZE] = {{0}};
+    setentry *fresh = small;
+    if (capacity > PySet_MINSIZE) {
+        fresh = PyMem_Calloc(capacity, sizeof(*fresh));
+        if (fresh == NULL) {
             PyErr_NoMemory();
             return -1;
         }
-        fresh.capacity = capacity;
     }
 
-    PyObject **slots = table_slots(table);
-    size_t old_capacity = table_capacity(table);
-    for (size_t i = 0; i < old_capacity; ++i) {
-        PyObject *key = slots[i];
-        if (slot_is_active(key)) {
-            insert_at(&fresh, find_slot(&fresh, key, 1), key);
+    setentry *old = base->table;
+    for (Py_ssize_t i = 0; i <= base->mask; ++i) {
+        if (slot_is_active(&old[i])) {
+            setentry *slot = find_slot(fresh, capacity - 1, old[i].key, old[i].hash, 1);
+            *slot = old[i];
         }
     }
-    PyMem_Free(table->slots);
-    *table = fresh;
+    if (old != base->smalltable) {
+        PyMem_Free(old);
+    }
+    if (fresh == small) {
+        memcpy(base->smalltable, small, sizeof(small));
+        fresh = base->smalltable;
+    }
+    base->table = fresh;
+    base->mask = (Py_ssize_t)capacity - 1;
+    base->fill = base->used;
     return 0;
 }
 
 static int
 set_table_add(IdentitySetObject *self, PyObject *key)
 {
-    IdentitySetTable *table = &self->table;
-    PyObject **slot = find_slot(table, key, 1);
-    if (*slot == key) {
+    PySetObject *base = &self->base;
+    Py_hash_t hash = Py_HashPointer(key);
+    setentry *slot = find_slot(base->table, (size_t)base->mask, key, hash, 1);
+    if (slot->key == key) {
         return 0;
     }
 
     /* Keep room for an unsuccessful probe, including deleted slots. */
-    if (*slot == NULL && (table->fill + 1) * 5 >= (table_capacity(table) - 1) * 3) {
-        size_t multiplier = table->used > 50000 ? 2 : 4;
-        if (rebuild_table(table, (table->used + 1) * multiplier) < 0) {
+    if (slot->key == NULL && ((size_t)base->fill + 1) * 5 >= (size_t)base->mask * 3) {
+        size_t multiplier = base->used > 50000 ? 2 : 4;
+        if (rebuild_table(base, ((size_t)base->used + 1) * multiplier) < 0) {
             return -1;
         }
-        slot = find_slot(table, key, 1);
+        slot = find_slot(base->table, (size_t)base->mask, key, hash, 1);
     }
-    insert_at(table, slot, Py_NewRef(key));
+    if (slot->key == NULL) {
+        ++base->fill;
+    }
+    *slot = (setentry){Py_NewRef(key), hash};
+    ++base->used;
     ++self->version;
     return 0;
 }
@@ -149,19 +137,20 @@ set_table_add(IdentitySetObject *self, PyObject *key)
 static int
 set_table_contains(PyObject *op, PyObject *key)
 {
-    IdentitySetObject *self = (IdentitySetObject *)op;
-    return *find_slot(&self->table, key, 0) == key;
+    PySetObject *base = &((IdentitySetObject *)op)->base;
+    return find_slot(base->table, (size_t)base->mask, key, Py_HashPointer(key), 0)->key == key;
 }
 
 static int
 set_table_discard(IdentitySetObject *self, PyObject *key)
 {
-    PyObject **slot = find_slot(&self->table, key, 0);
-    if (*slot != key) {
+    PySetObject *base = &self->base;
+    setentry *slot = find_slot(base->table, (size_t)base->mask, key, Py_HashPointer(key), 0);
+    if (slot->key != key) {
         return 0;
     }
-    *slot = &deleted_key;
-    --self->table.used;
+    *slot = (setentry){&deleted_key, -1};
+    --base->used;
     ++self->version;
     Py_DECREF(key);
     return 1;
@@ -184,21 +173,19 @@ set_table_remove(IdentitySetObject *self, PyObject *key)
 static PyObject *
 set_table_pop(IdentitySetObject *self)
 {
-    IdentitySetTable *table = &self->table;
-    if (table->used == 0) {
+    PySetObject *base = &self->base;
+    if (base->used == 0) {
         PyErr_SetString(PyExc_KeyError, "pop from an empty IdentitySet");
         return NULL;
     }
-    PyObject **slots = table_slots(table);
-    size_t mask = table_capacity(table) - 1;
-    size_t i = table->finger & mask;
-    while (!slot_is_active(slots[i])) {
-        i = (i + 1) & mask;
+    Py_ssize_t i = base->finger & base->mask;
+    while (!slot_is_active(&base->table[i])) {
+        i = (i + 1) & base->mask;
     }
-    PyObject *key = slots[i];
-    slots[i] = &deleted_key;
-    table->finger = i + 1;
-    --table->used;
+    PyObject *key = base->table[i].key;
+    base->table[i] = (setentry){&deleted_key, -1};
+    base->finger = i + 1;
+    --base->used;
     ++self->version;
     return key;
 }
@@ -206,15 +193,14 @@ set_table_pop(IdentitySetObject *self)
 static int
 set_table_copy(IdentitySetObject *dest, IdentitySetObject *source)
 {
-    if (source->table.used >= SET_MIN_SIZE / 2 &&
-        rebuild_table(&dest->table, source->table.used * 2) < 0) {
+    PySetObject *base = &source->base;
+    if (base->used >= PySet_MINSIZE / 2 &&
+        rebuild_table(&dest->base, (size_t)base->used * 2) < 0) {
         return -1;
     }
-    IdentitySetTable *table = &source->table;
-    PyObject **slots = table_slots(table);
-    size_t capacity = table_capacity(table);
-    for (size_t i = 0; i < capacity; ++i) {
-        if (slot_is_active(slots[i]) && set_table_add(dest, slots[i]) < 0) {
+    for (Py_ssize_t i = 0; i <= base->mask; ++i) {
+        setentry *entry = &base->table[i];
+        if (slot_is_active(entry) && set_table_add(dest, entry->key) < 0) {
             return -1;
         }
     }
@@ -224,12 +210,11 @@ set_table_copy(IdentitySetObject *dest, IdentitySetObject *source)
 static int
 set_table_traverse(IdentitySetObject *self, visitproc visit, void *arg)
 {
-    PyObject **slots = table_slots(&self->table);
-    size_t capacity = table_capacity(&self->table);
-    for (size_t i = 0; i < capacity; ++i) {
-        PyObject *key = slots[i];
-        if (slot_is_active(key)) {
-            Py_VISIT(key);
+    PySetObject *base = &self->base;
+    for (Py_ssize_t i = 0; i <= base->mask; ++i) {
+        setentry *entry = &base->table[i];
+        if (slot_is_active(entry)) {
+            Py_VISIT(entry->key);
         }
     }
     return 0;
@@ -238,19 +223,29 @@ set_table_traverse(IdentitySetObject *self, visitproc visit, void *arg)
 static int
 set_table_clear(IdentitySetObject *self)
 {
-    IdentitySetTable old = self->table;
-    self->table = (IdentitySetTable){0};
-    if (old.used != 0) {
+    PySetObject *base = &self->base;
+    setentry small[PySet_MINSIZE];
+    setentry *old = base->table;
+    int allocated = old != base->smalltable;
+    Py_ssize_t used = base->used;
+    if (!allocated && used != 0) {
+        memcpy(small, old, sizeof(small));
+        old = small;
+    }
+
+    reset_table(base);
+    if (used != 0) {
         ++self->version;
     }
-    PyObject **slots = table_slots(&old);
-    size_t capacity = table_capacity(&old);
-    for (size_t i = 0; i < capacity; ++i) {
-        if (slot_is_active(slots[i])) {
-            Py_DECREF(slots[i]);
+    for (setentry *entry = old; used != 0; ++entry) {
+        if (slot_is_active(entry)) {
+            --used;
+            Py_DECREF(entry->key);
         }
     }
-    PyMem_Free(old.slots);
+    if (allocated) {
+        PyMem_Free(old);
+    }
     return 0;
 }
 
@@ -258,6 +253,9 @@ static void
 set_table_dealloc(IdentitySetObject *self)
 {
     PyObject_GC_UnTrack(self);
+    if (self->base.weakreflist != NULL) {
+        PyObject_ClearWeakRefs((PyObject *)self);
+    }
     set_table_clear(self);
     Py_TYPE(self)->tp_free((PyObject *)self);
 }
@@ -265,9 +263,12 @@ set_table_dealloc(IdentitySetObject *self)
 static PyObject *
 set_table_sizeof(PyObject *op, PyObject *ignored)
 {
-    IdentitySetObject *self = (IdentitySetObject *)op;
-    size_t size = (size_t)Py_TYPE(self)->tp_basicsize;
-    return PyLong_FromSize_t(size + self->table.capacity * sizeof(PyObject *));
+    PySetObject *base = &((IdentitySetObject *)op)->base;
+    size_t size = (size_t)Py_TYPE(op)->tp_basicsize;
+    if (base->table != base->smalltable) {
+        size += ((size_t)base->mask + 1) * sizeof(setentry);
+    }
+    return PyLong_FromSize_t(size);
 }
 
 
@@ -286,10 +287,20 @@ is_identity_set(PyObject *op)
     return PyObject_TypeCheck(op, &IdentitySetType);
 }
 
+static PyObject *
+set_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+    IdentitySetObject *self = (IdentitySetObject *)type->tp_alloc(type, 0);
+    if (self != NULL) {
+        reset_table(&self->base);
+    }
+    return (PyObject *)self;
+}
+
 static IdentitySetObject *
 set_new_empty(void)
 {
-    return (IdentitySetObject *)IdentitySetType.tp_alloc(&IdentitySetType, 0);
+    return (IdentitySetObject *)set_new(&IdentitySetType, NULL, NULL);
 }
 
 static int
@@ -298,7 +309,7 @@ set_update_from(IdentitySetObject *self, PyObject *source)
     if (source == (PyObject *)self) {
         return 0;
     }
-    if (is_identity_set(source) && self->table.fill == 0) {
+    if (is_identity_set(source) && self->base.fill == 0) {
         return set_table_copy(self, (IdentitySetObject *)source);
     }
     PyObject *iterator = PyObject_GetIter(source);
@@ -433,11 +444,11 @@ static int
 add_matching(IdentitySetObject *result, IdentitySetObject *source,
              IdentitySetObject *other, int include_matches)
 {
-    size_t capacity = table_capacity(&source->table);
-    PyObject **slots = table_slots(&source->table);
-    for (size_t i = 0; i < capacity; ++i) {
-        PyObject *key = slots[i];
-        if (slot_is_active(key) &&
+    PySetObject *base = &source->base;
+    for (Py_ssize_t i = 0; i <= base->mask; ++i) {
+        setentry *entry = &base->table[i];
+        PyObject *key = entry->key;
+        if (slot_is_active(entry) &&
             set_table_contains((PyObject *)other, key) == include_matches &&
             set_table_add(result, key) < 0) {
             return -1;
@@ -485,7 +496,7 @@ collect_matches(IdentitySetObject *left, PyObject *other)
     size_t version = left->version;
     PyObject *key;
     int status = 0;
-    while (matches->table.used < left->table.used && (status = PyIter_NextItem(iterator, &key)) > 0) {
+    while (matches->base.used < left->base.used && (status = PyIter_NextItem(iterator, &key)) > 0) {
         if (set_table_contains((PyObject *)left, key)) {
             status = set_table_add(matches, key);
         }
@@ -544,14 +555,14 @@ combine_iterables(IdentitySetObject *self, PyObject *args, enum set_operation op
 static int
 is_subset(IdentitySetObject *left, IdentitySetObject *right)
 {
-    if (left->table.used > right->table.used) {
+    if (left->base.used > right->base.used) {
         return 0;
     }
-    size_t capacity = table_capacity(&left->table);
-    PyObject **slots = table_slots(&left->table);
-    for (size_t i = 0; i < capacity; ++i) {
-        PyObject *key = slots[i];
-        if (slot_is_active(key) && !set_table_contains((PyObject *)right, key)) {
+    PySetObject *base = &left->base;
+    for (Py_ssize_t i = 0; i <= base->mask; ++i) {
+        setentry *entry = &base->table[i];
+        PyObject *key = entry->key;
+        if (slot_is_active(entry) && !set_table_contains((PyObject *)right, key)) {
             return 0;
         }
     }
@@ -562,12 +573,38 @@ is_subset(IdentitySetObject *left, IdentitySetObject *right)
 static void
 replace_contents(IdentitySetObject *self, IdentitySetObject *replacement)
 {
-    if (self->table.used == replacement->table.used && is_subset(self, replacement)) {
+    if (self->base.used == replacement->base.used && is_subset(self, replacement)) {
         return;
     }
-    IdentitySetTable table = self->table;
-    self->table = replacement->table;
-    replacement->table = table;
+    PySetObject *left = &self->base;
+    PySetObject *right = &replacement->base;
+    setentry *left_table = left->table;
+    setentry *right_table = right->table;
+    int left_inline = left_table == left->smalltable;
+    int right_inline = right_table == right->smalltable;
+    setentry small[PySet_MINSIZE];
+
+    if (left_inline) {
+        memcpy(small, left_table, sizeof(small));
+    }
+    if (right_inline) {
+        memcpy(left->smalltable, right_table, sizeof(small));
+    }
+    if (left_inline) {
+        memcpy(right->smalltable, small, sizeof(small));
+    }
+    left->table = right_inline ? left->smalltable : right_table;
+    right->table = left_inline ? right->smalltable : left_table;
+
+    Py_ssize_t mask = left->mask, used = left->used, fill = left->fill, finger = left->finger;
+    left->mask = right->mask;
+    left->used = right->used;
+    left->fill = right->fill;
+    left->finger = right->finger;
+    right->mask = mask;
+    right->used = used;
+    right->fill = fill;
+    right->finger = finger;
     ++self->version;
 }
 
@@ -610,7 +647,7 @@ set_issubset(IdentitySetObject *self, PyObject *other)
     if (matches == NULL) {
         return NULL;
     }
-    int result = matches->table.used == self->table.used;
+    int result = matches->base.used == self->base.used;
     Py_DECREF(matches);
     return PyBool_FromLong(result);
 }
@@ -704,19 +741,19 @@ set_compare(PyObject *left, PyObject *right, int op)
     int result;
     switch (op) {
         case Py_EQ:
-            result = a == b || (a->table.used == b->table.used && is_subset(a, b));
+            result = a == b || (a->base.used == b->base.used && is_subset(a, b));
             break;
         case Py_NE:
-            result = a != b && (a->table.used != b->table.used || !is_subset(a, b));
+            result = a != b && (a->base.used != b->base.used || !is_subset(a, b));
             break;
         case Py_LT:
-            result = a->table.used < b->table.used && is_subset(a, b);
+            result = a->base.used < b->base.used && is_subset(a, b);
             break;
         case Py_LE:
             result = a == b || is_subset(a, b);
             break;
         case Py_GT:
-            result = a->table.used > b->table.used && is_subset(b, a);
+            result = a->base.used > b->base.used && is_subset(b, a);
             break;
         case Py_GE:
             result = a == b || is_subset(b, a);
@@ -732,7 +769,7 @@ set_compare(PyObject *left, PyObject *right, int op)
 static Py_ssize_t
 set_length(PyObject *op)
 {
-    return ((IdentitySetObject *)op)->table.used;
+    return ((IdentitySetObject *)op)->base.used;
 }
 
 static int
@@ -768,13 +805,12 @@ setiter_next(IdentitySetIterator *self)
         PyErr_SetString(PyExc_RuntimeError, "IdentitySet changed during iteration");
         return NULL;
     }
-    PyObject **slots = table_slots(&set->table);
-    size_t capacity = table_capacity(&set->table);
-    while (self->position < capacity) {
-        PyObject *key = slots[self->position++];
-        if (slot_is_active(key)) {
+    PySetObject *base = &set->base;
+    while (self->position <= base->mask) {
+        setentry *entry = &base->table[self->position++];
+        if (slot_is_active(entry)) {
             --self->remaining;
-            return Py_NewRef(key);
+            return Py_NewRef(entry->key);
         }
     }
     setiter_clear(self);
@@ -816,7 +852,7 @@ set_iter(IdentitySetObject *self)
     }
     iterator->set = (IdentitySetObject *)Py_NewRef(self);
     iterator->position = 0;
-    iterator->remaining = self->table.used;
+    iterator->remaining = self->base.used;
     iterator->version = self->version;
     PyObject_GC_Track(iterator);
     return (PyObject *)iterator;
@@ -833,7 +869,7 @@ set_repr(IdentitySetObject *self)
     PyObject *name = PyType_GetName(Py_TYPE(self));
     PyObject *result = NULL;
     if (name != NULL) {
-        if (self->table.used == 0) {
+        if (self->base.used == 0) {
             result = PyUnicode_FromFormat("%U()", name);
         }
         else {
@@ -1047,7 +1083,8 @@ static PyTypeObject IdentitySetType = {
     .tp_iter = (getiterfunc)set_iter,
     .tp_methods = set_methods,
     .tp_init = set_init,
-    .tp_new = PyType_GenericNew,
+    .tp_weaklistoffset = offsetof(IdentitySetObject, base) + offsetof(PySetObject, weakreflist),
+    .tp_new = set_new,
 };
 
 int

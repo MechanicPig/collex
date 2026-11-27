@@ -4,12 +4,12 @@
 
 typedef struct {
     PyObject_HEAD
-    IdentityTableObject *mapping;
+    IdentityDictObject *mapping;
 } IdentityView;
 
 typedef struct {
     PyObject_HEAD
-    IdentityTableObject *mapping;
+    IdentityDictObject *mapping;
     Py_ssize_t position;
     Py_ssize_t remaining;
     size_t version;
@@ -46,7 +46,7 @@ iter_dealloc(IdentityIterator *self)
 static PyObject *
 iter_next(IdentityIterator *self)
 {
-    IdentityTableObject *mapping = self->mapping;
+    IdentityDictObject *mapping = self->mapping;
     if (mapping == NULL) {
         return NULL;
     }
@@ -112,15 +112,15 @@ static PyTypeObject IdentityIteratorType = {
 };
 
 PyObject *
-identity_iter_new(IdentityTableObject *mapping, enum identity_view_kind kind, int reverse)
+identity_iter_new(IdentityDictObject *mapping, enum identity_view_kind kind, int reverse)
 {
     IdentityIterator *self = PyObject_GC_New(IdentityIterator, &IdentityIteratorType);
     if (self == NULL) {
         return NULL;
     }
-    self->mapping = (IdentityTableObject *)Py_NewRef(mapping);
+    self->mapping = (IdentityDictObject *)Py_NewRef(mapping);
     self->position = reverse ? mapping->nentries - 1 : 0;
-    self->remaining = mapping->used;
+    self->remaining = mapping->base.ma_used;
     self->version = mapping->version;
     self->kind = kind;
     self->reverse = reverse;
@@ -153,7 +153,7 @@ view_dealloc(IdentityView *self)
 static Py_ssize_t
 view_length(IdentityView *self)
 {
-    return self->mapping == NULL ? 0 : self->mapping->used;
+    return self->mapping == NULL ? 0 : self->mapping->base.ma_used;
 }
 
 static enum identity_view_kind
@@ -369,7 +369,7 @@ view_difference(PyObject *left, PyObject *right)
 /* Compare common entries before hashing any results. Equal pairs can
    cancel even if their key or value is unhashable. */
 static int
-items_xor_update(PyObject *result, IdentityTableObject *remaining, IdentityView *right)
+items_xor_update(PyObject *result, IdentityDictObject *remaining, IdentityView *right)
 {
     PyObject *iterator = identity_iter_new(right->mapping, IDENTITY_ITEMS, 0);
     if (iterator == NULL) {
@@ -404,7 +404,7 @@ items_xor_update(PyObject *result, IdentityTableObject *remaining, IdentityView 
 static PyObject *
 items_xor(IdentityView *left, IdentityView *right)
 {
-    IdentityTableObject *remaining = identity_copy_exact(left->mapping);
+    IdentityDictObject *remaining = identity_copy_exact(left->mapping);
     if (remaining == NULL) {
         return NULL;
     }
@@ -526,12 +526,12 @@ static PyTypeObject IdentityValuesType = {
 };
 
 PyObject *
-identity_view_new(IdentityTableObject *mapping, enum identity_view_kind kind)
+identity_view_new(IdentityDictObject *mapping, enum identity_view_kind kind)
 {
     PyTypeObject *types[] = {&IdentityKeysType, &IdentityItemsType, &IdentityValuesType};
     IdentityView *view = PyObject_GC_New(IdentityView, types[kind]);
     if (view != NULL) {
-        view->mapping = (IdentityTableObject *)Py_NewRef(mapping);
+        view->mapping = (IdentityDictObject *)Py_NewRef(mapping);
         PyObject_GC_Track(view);
     }
     return (PyObject *)view;

@@ -9,7 +9,7 @@ static PyTypeObject IdentityDictType;
 /* As in dictobject.c, a sparse index points into a dense insertion-order
    array. Deletion leaves holes. The next rebuild compacts the entries. */
 static Py_ssize_t
-find_slot(IdentityTableObject *self, PyObject *key)
+find_slot(IdentityDictObject *self, PyObject *key)
 {
     size_t mask = (size_t)self->capacity - 1;
     size_t perturb = (size_t)Py_HashPointer(key);
@@ -41,18 +41,18 @@ usable_entries(Py_ssize_t capacity)
 }
 
 static void
-append_entry(IdentityTableObject *self, Py_ssize_t slot, IdentityEntry entry)
+append_entry(IdentityDictObject *self, Py_ssize_t slot, IdentityEntry entry)
 {
     if (self->indices[slot] == INDEX_EMPTY) {
         ++self->filled;
     }
     self->indices[slot] = self->nentries;
     self->entries[self->nentries++] = entry;
-    ++self->used;
+    ++self->base.ma_used;
 }
 
 static int
-allocate_table(IdentityTableObject *self, Py_ssize_t capacity)
+allocate_table(IdentityDictObject *self, Py_ssize_t capacity)
 {
     if ((size_t)capacity > PY_SSIZE_T_MAX / sizeof(IdentityEntry)) {
         PyErr_NoMemory();
@@ -72,15 +72,15 @@ allocate_table(IdentityTableObject *self, Py_ssize_t capacity)
     self->indices = indices;
     self->entries = entries;
     self->capacity = capacity;
-    self->used = self->nentries = self->filled = 0;
+    self->base.ma_used = self->nentries = self->filled = 0;
     return 0;
 }
 
 static int
-resize_table(IdentityTableObject *self)
+resize_table(IdentityDictObject *self)
 {
     Py_ssize_t capacity = self->capacity == 0 ? MIN_CAPACITY : self->capacity;
-    if (self->used >= usable_entries(capacity) / 2) {
+    if (self->base.ma_used >= usable_entries(capacity) / 2) {
         if (capacity > PY_SSIZE_T_MAX / 2) {
             PyErr_NoMemory();
             return -1;
@@ -105,7 +105,7 @@ resize_table(IdentityTableObject *self)
 }
 
 static int
-identity_table_traverse(IdentityTableObject *self, visitproc visit, void *arg)
+identity_table_traverse(IdentityDictObject *self, visitproc visit, void *arg)
 {
     for (Py_ssize_t i = 0; i < self->nentries; ++i) {
         Py_VISIT(self->entries[i].key);
@@ -115,7 +115,7 @@ identity_table_traverse(IdentityTableObject *self, visitproc visit, void *arg)
 }
 
 static int
-identity_table_clear(IdentityTableObject *self)
+identity_table_clear(IdentityDictObject *self)
 {
     Py_ssize_t *indices = self->indices;
     IdentityEntry *entries = self->entries;
@@ -123,7 +123,7 @@ identity_table_clear(IdentityTableObject *self)
 
     self->indices = NULL;
     self->entries = NULL;
-    self->capacity = self->used = self->nentries = self->filled = 0;
+    self->capacity = self->base.ma_used = self->nentries = self->filled = 0;
     if (nentries != 0) {
         ++self->version;
     }
@@ -139,7 +139,7 @@ identity_table_clear(IdentityTableObject *self)
 }
 
 static void
-identity_table_dealloc(IdentityTableObject *self)
+identity_table_dealloc(IdentityDictObject *self)
 {
     PyObject_GC_UnTrack(self);
     identity_table_clear(self);
@@ -163,9 +163,9 @@ identity_key_error(PyObject *key)
 }
 
 static IdentityEntry *
-lookup_entry(IdentityTableObject *self, PyObject *key)
+lookup_entry(IdentityDictObject *self, PyObject *key)
 {
-    if (self->used == 0) {
+    if (self->base.ma_used == 0) {
         return NULL;
     }
     Py_ssize_t index = self->indices[find_slot(self, key)];
@@ -173,7 +173,7 @@ lookup_entry(IdentityTableObject *self, PyObject *key)
 }
 
 PyObject *
-identity_value_ref(IdentityTableObject *self, PyObject *key)
+identity_value_ref(IdentityDictObject *self, PyObject *key)
 {
     IdentityEntry *entry = lookup_entry(self, key);
     return entry == NULL ? NULL : Py_NewRef(entry->value);
@@ -182,7 +182,7 @@ identity_value_ref(IdentityTableObject *self, PyObject *key)
 static PyObject *
 identity_subscript(PyObject *op, PyObject *key)
 {
-    PyObject *value = identity_value_ref((IdentityTableObject *)op, key);
+    PyObject *value = identity_value_ref((IdentityDictObject *)op, key);
     if (value == NULL) {
         identity_key_error(key);
     }
@@ -190,13 +190,13 @@ identity_subscript(PyObject *op, PyObject *key)
 }
 
 static PyObject *
-pop_at(IdentityTableObject *self, Py_ssize_t slot)
+pop_at(IdentityDictObject *self, Py_ssize_t slot)
 {
     IdentityEntry *entry = &self->entries[self->indices[slot]];
     IdentityEntry old = *entry;
     *entry = (IdentityEntry){NULL, NULL};
     self->indices[slot] = INDEX_DUMMY;
-    --self->used;
+    --self->base.ma_used;
     while (self->nentries > 0 && self->entries[self->nentries - 1].key == NULL) {
         --self->nentries;
     }
@@ -206,9 +206,9 @@ pop_at(IdentityTableObject *self, Py_ssize_t slot)
 }
 
 static int
-identity_table_discard(IdentityTableObject *self, PyObject *key)
+identity_table_discard(IdentityDictObject *self, PyObject *key)
 {
-    if (self->used != 0) {
+    if (self->base.ma_used != 0) {
         Py_ssize_t slot = find_slot(self, key);
         if (self->indices[slot] >= 0) {
             Py_DECREF(pop_at(self, slot));
@@ -219,7 +219,7 @@ identity_table_discard(IdentityTableObject *self, PyObject *key)
 }
 
 int
-identity_remove(IdentityTableObject *self, PyObject *key)
+identity_remove(IdentityDictObject *self, PyObject *key)
 {
     if (identity_table_discard(self, key)) {
         return 0;
@@ -231,7 +231,7 @@ identity_remove(IdentityTableObject *self, PyObject *key)
 static int
 identity_ass_subscript(PyObject *op, PyObject *key, PyObject *value)
 {
-    IdentityTableObject *self = (IdentityTableObject *)op;
+    IdentityDictObject *self = (IdentityDictObject *)op;
     if (value == NULL) {
         return identity_remove(self, key);
     }
@@ -262,23 +262,23 @@ identity_ass_subscript(PyObject *op, PyObject *key, PyObject *value)
 static Py_ssize_t
 identity_length(PyObject *op)
 {
-    return ((IdentityTableObject *)op)->used;
+    return ((IdentityDictObject *)op)->base.ma_used;
 }
 
 static int
 identity_table_contains(PyObject *op, PyObject *key)
 {
-    return lookup_entry((IdentityTableObject *)op, key) != NULL;
+    return lookup_entry((IdentityDictObject *)op, key) != NULL;
 }
 
 static int
-identity_table_copy(IdentityTableObject *dest, IdentityTableObject *src)
+identity_table_copy(IdentityDictObject *dest, IdentityDictObject *src)
 {
-    if (src->used == 0) {
+    if (src->base.ma_used == 0) {
         return 0;
     }
     Py_ssize_t capacity = MIN_CAPACITY;
-    while (usable_entries(capacity) < src->used) {
+    while (usable_entries(capacity) < src->base.ma_used) {
         capacity *= 2;
     }
     if (allocate_table(dest, capacity) < 0) {
@@ -295,10 +295,10 @@ identity_table_copy(IdentityTableObject *dest, IdentityTableObject *src)
     return 0;
 }
 
-IdentityTableObject *
-identity_copy_exact(IdentityTableObject *source)
+IdentityDictObject *
+identity_copy_exact(IdentityDictObject *source)
 {
-    IdentityTableObject *copy = (IdentityTableObject *)identity_new(&IdentityDictType, NULL, NULL);
+    IdentityDictObject *copy = (IdentityDictObject *)identity_new(&IdentityDictType, NULL, NULL);
     if (copy != NULL && identity_table_copy(copy, source) < 0) {
         Py_CLEAR(copy);
     }
@@ -381,8 +381,8 @@ update_from_object(PyObject *self, PyObject *source)
         if (self == source) {
             return 0;
         }
-        IdentityTableObject *dest = (IdentityTableObject *)self;
-        IdentityTableObject *src = (IdentityTableObject *)source;
+        IdentityDictObject *dest = (IdentityDictObject *)self;
+        IdentityDictObject *src = (IdentityDictObject *)source;
         if (dest->capacity == 0) {
             return identity_table_copy(dest, src);
         }
@@ -455,7 +455,7 @@ identity_update(PyObject *self, PyObject *args, PyObject *kwargs)
 static PyObject *
 identity_clear_method(PyObject *op, PyObject *ignored)
 {
-    identity_table_clear((IdentityTableObject *)op);
+    identity_table_clear((IdentityDictObject *)op);
     Py_RETURN_NONE;
 }
 
@@ -467,7 +467,7 @@ identity_get(PyObject *self, PyObject *args)
         return NULL;
     }
     if (Py_IS_TYPE(self, &IdentityDictType)) {
-        PyObject *value = identity_value_ref((IdentityTableObject *)self, key);
+        PyObject *value = identity_value_ref((IdentityDictObject *)self, key);
         return value == NULL ? Py_NewRef(fallback) : value;
     }
     PyObject *value = PyObject_GetItem(self, key);
@@ -486,7 +486,7 @@ identity_setdefault(PyObject *self, PyObject *args)
         return NULL;
     }
     if (Py_IS_TYPE(self, &IdentityDictType)) {
-        PyObject *present = identity_value_ref((IdentityTableObject *)self, key);
+        PyObject *present = identity_value_ref((IdentityDictObject *)self, key);
         if (present != NULL) {
             return present;
         }
@@ -514,8 +514,8 @@ identity_pop(PyObject *self, PyObject *args)
         return NULL;
     }
     if (Py_IS_TYPE(self, &IdentityDictType)) {
-        IdentityTableObject *mapping = (IdentityTableObject *)self;
-        if (mapping->used != 0) {
+        IdentityDictObject *mapping = (IdentityDictObject *)self;
+        if (mapping->base.ma_used != 0) {
             Py_ssize_t slot = find_slot(mapping, key);
             if (mapping->indices[slot] >= 0) {
                 return pop_at(mapping, slot);
@@ -546,12 +546,12 @@ static PyObject *
 identity_popitem(PyObject *self, PyObject *ignored)
 {
     if (Py_IS_TYPE(self, &IdentityDictType)) {
-        IdentityTableObject *mapping = (IdentityTableObject *)self;
+        IdentityDictObject *mapping = (IdentityDictObject *)self;
         PyObject *item = PyTuple_New(2);
         if (item == NULL) {
             return NULL;
         }
-        if (mapping->used == 0) {
+        if (mapping->base.ma_used == 0) {
             Py_DECREF(item);
             PyErr_SetString(PyExc_KeyError, "IdentityDict is empty");
             return NULL;
@@ -562,7 +562,7 @@ identity_popitem(PyObject *self, PyObject *ignored)
         PyTuple_SET_ITEM(item, 1, pop_at(mapping, slot));
         return item;
     }
-    PyObject *iterator = identity_iter_new((IdentityTableObject *)self, IDENTITY_ITEMS, 1);
+    PyObject *iterator = identity_iter_new((IdentityDictObject *)self, IDENTITY_ITEMS, 1);
     if (iterator == NULL) {
         return NULL;
     }
@@ -586,7 +586,7 @@ static PyObject *
 identity_copy(PyObject *self, PyObject *ignored)
 {
     if (Py_IS_TYPE(self, &IdentityDictType)) {
-        return (PyObject *)identity_copy_exact((IdentityTableObject *)self);
+        return (PyObject *)identity_copy_exact((IdentityDictObject *)self);
     }
     return PyObject_CallOneArg((PyObject *)Py_TYPE(self), self);
 }
@@ -624,7 +624,7 @@ identity_fromkeys(PyObject *type, PyObject *args)
 }
 
 static PyObject *
-identity_reduce(IdentityTableObject *self, PyObject *ignored)
+identity_reduce(IdentityDictObject *self, PyObject *ignored)
 {
     PyObject *args = PyTuple_New(0);
     if (args == NULL) {
@@ -650,12 +650,12 @@ identity_richcompare(PyObject *left, PyObject *right, int op)
     if (!PyObject_TypeCheck(right, &IdentityDictType) || (op != Py_EQ && op != Py_NE)) {
         Py_RETURN_NOTIMPLEMENTED;
     }
-    IdentityTableObject *a = (IdentityTableObject *)left;
-    IdentityTableObject *b = (IdentityTableObject *)right;
+    IdentityDictObject *a = (IdentityDictObject *)left;
+    IdentityDictObject *b = (IdentityDictObject *)right;
     if (a == b) {
         return PyBool_FromLong(op == Py_EQ);
     }
-    if (a->used != b->used) {
+    if (a->base.ma_used != b->base.ma_used) {
         return PyBool_FromLong(op == Py_NE);
     }
 
@@ -689,7 +689,7 @@ identity_richcompare(PyObject *left, PyObject *right, int op)
 }
 
 static PyObject *
-identity_repr(IdentityTableObject *self)
+identity_repr(IdentityDictObject *self)
 {
     int entered = Py_ReprEnter((PyObject *)self);
     if (entered < 0) {
@@ -710,31 +710,31 @@ identity_repr(IdentityTableObject *self)
 }
 
 static PyObject *
-identity_iter(IdentityTableObject *self)
+identity_iter(IdentityDictObject *self)
 {
     return identity_iter_new(self, IDENTITY_KEYS, 0);
 }
 
 static PyObject *
-identity_reversed(IdentityTableObject *self, PyObject *ignored)
+identity_reversed(IdentityDictObject *self, PyObject *ignored)
 {
     return identity_iter_new(self, IDENTITY_KEYS, 1);
 }
 
 static PyObject *
-identity_keys(IdentityTableObject *self, PyObject *ignored)
+identity_keys(IdentityDictObject *self, PyObject *ignored)
 {
     return identity_view_new(self, IDENTITY_KEYS);
 }
 
 static PyObject *
-identity_items(IdentityTableObject *self, PyObject *ignored)
+identity_items(IdentityDictObject *self, PyObject *ignored)
 {
     return identity_view_new(self, IDENTITY_ITEMS);
 }
 
 static PyObject *
-identity_values(IdentityTableObject *self, PyObject *ignored)
+identity_values(IdentityDictObject *self, PyObject *ignored)
 {
     return identity_view_new(self, IDENTITY_VALUES);
 }
@@ -768,7 +768,7 @@ identity_ior(PyObject *self, PyObject *other)
 static PyObject *
 identity_table_sizeof(PyObject *op, PyObject *ignored)
 {
-    IdentityTableObject *self = (IdentityTableObject *)op;
+    IdentityDictObject *self = (IdentityDictObject *)op;
     size_t size = (size_t)Py_TYPE(self)->tp_basicsize;
     if (self->capacity != 0) {
         size += (size_t)self->capacity * sizeof(*self->indices);
@@ -815,7 +815,7 @@ static PyNumberMethods identity_number = {
 static PyTypeObject IdentityDictType = {
     PyVarObject_HEAD_INIT(NULL, 0)
     .tp_name = "collex.IdentityDict",
-    .tp_basicsize = sizeof(IdentityTableObject),
+    .tp_basicsize = sizeof(IdentityDictObject),
     .tp_dealloc = (destructor)identity_table_dealloc,
     .tp_repr = (reprfunc)identity_repr,
     .tp_as_number = &identity_number,

@@ -8,11 +8,12 @@ Containers for CPython 3.15 and newer.
 - `CaseFoldDict`, `FrozenCaseFoldDict`, and `FrozenCaseFoldSet` support Unicode case-folded lookups.
 - `SequenceProxy`, `SetProxy`, and `MappingProxy` provide live read-only views of their backing containers.
 
-`IdentityDict` uses a compact insertion-ordered hash table. Probing compares
-object pointers directly. The table owns references to both keys and values,
-and its views iterate the entries in place.
+`IdentityDict` embeds CPython's `PyDictObject` and uses a compact insertion-ordered
+identity table. Probing compares object pointers directly. The table owns
+references to both keys and values, and its views iterate the entries in place.
 
-`IdentitySet` stores object pointers directly in an open-addressed set table.
+`IdentitySet` embeds CPython's `PySetObject` and stores members in its `setentry`
+slots. Probing compares object pointers directly.
 Iteration order is unspecified, and `pop()` removes an arbitrary member.
 Set operators take set-like operands. The named set operations accept any
 iterable, with membership matched by identity. Set equality is defined

@@ -1,6 +1,7 @@
 from collections.abc import Iterator, MutableSet
 from copy import copy
 from pickle import dumps, loads
+from weakref import ref
 
 import pytest
 
@@ -155,3 +156,19 @@ def test_identity_set_keeps_members_across_growth_and_deleted_slots() -> None:
     assert not expected
     values.update(keys)
     assert set(map(id, values)) == set(map(id, keys))
+
+
+def test_identity_set_inplace_operations_exchange_inline_and_heap_tables() -> None:
+    keys = [object() for _ in range(128)]
+    values = IdentitySet(keys)
+    reference = ref(values)
+    values.intersection_update(keys[:2])
+    assert reference() is values
+    assert set(map(id, values)) == set(map(id, keys[:2]))
+
+    values.symmetric_difference_update(keys[2:])
+    assert set(map(id, values)) == set(map(id, keys))
+    values.clear()
+    assert not values
+    values.add(keys[0])
+    assert values.pop() is keys[0]
