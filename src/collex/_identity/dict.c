@@ -853,12 +853,12 @@ static PyTypeObject IdentityDictType = {
 
 static struct PyModuleDef identity_module = {
     PyModuleDef_HEAD_INIT,
-    .m_name = "_native",
+    .m_name = "_collections",
     .m_size = 0,
 };
 
 PyMODINIT_FUNC
-PyInit__native(void)
+PyInit__collections(void)
 {
     PyObject *module = PyModule_Create(&identity_module);
     if (module == NULL) {

@@ -13,6 +13,8 @@ from typing import Self, overload
 
 from _typeshed import SupportsKeysAndGetItem
 
+__all__ = ['IdentityDict', 'IdentitySet']
+
 type _Source[K, V] = SupportsKeysAndGetItem[K, V] | Iterable[tuple[K, V]]
 
 class _IdentityKeys[K, V](KeysView[K]):

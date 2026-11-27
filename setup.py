@@ -15,7 +15,7 @@ setup(
     ext_modules=[
         Extension('collex._ordered', ['src/collex/_ordered.c']),
         Extension(
-            'collex._identity._native',
+            'collex._identity._collections',
             [
                 'src/collex/_identity/dict.c',
                 'src/collex/_identity/views.c',
