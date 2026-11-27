@@ -1,0 +1,48 @@
+from collections.abc import Iterator, Sequence
+from collections.abc import Set as AbstractSet
+from typing import assert_type
+
+from collex import (
+    CaseFoldDict,
+    IdentityDict,
+    IdentitySet,
+    MappingProxy,
+    OrderedDict,
+    SequenceProxy,
+    SetProxy,
+)
+
+
+def test_type_inference() -> None:
+    mapping = OrderedDict({'first': 1})
+    from_keywords: OrderedDict[str, int] = OrderedDict(first=1)
+    assert_type(from_keywords['first'], int)
+    assert_type(mapping['first'], int)
+    assert_type(mapping.copy(), OrderedDict[str, int])
+    assert_type(reversed(mapping.items()), Iterator[tuple[str, int]])
+    assert_type(mapping.keys().mapping['first'], int)
+    assert_type(mapping.keys() | {2}, set[str | int])
+    assert_type(mapping.items() & {('first', 1)}, set[tuple[str, int]])
+    assert_type(MappingProxy(mapping), MappingProxy[str, int])
+
+    key: list[int] = []
+    entries: list[tuple[list[int], str]] = [(key, 'first')]
+    identity = IdentityDict(entries)
+    assert_type(identity[key], str)
+    assert_type(CaseFoldDict({'first': 1}).items().mapping['FIRST'], int)
+
+    sequence = SequenceProxy([1, 2])
+    assert_type(sequence[0], int)
+    assert_type(sequence[:], Sequence[int])
+    assert_type(reversed(sequence), Iterator[int])
+
+    proxy = SetProxy({1, 2})
+    assert_type(proxy & {1, 3}, AbstractSet[int])
+    assert_type(proxy | {'first'}, AbstractSet[int | str])
+    assert_type({'first'} | proxy, AbstractSet[str | int])
+
+    members = IdentitySet([key])
+    assert_type(members.pop(), list[int])
+    assert_type(members | {1}, IdentitySet[list[int] | int])
+    assert_type(members.intersection([key]), IdentitySet[list[int]])
+    assert_type(reversed(members), Iterator[list[int]])

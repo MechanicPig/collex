@@ -1,0 +1,381 @@
+import gc
+import pickle
+import weakref
+from collections.abc import Collection, Mapping, Sequence
+from types import MappingProxyType
+from typing import cast
+
+import pytest
+
+from collex import (
+    CaseFoldDict,
+    FrozenCaseFoldDict,
+    IdentityDict,
+    KeyedOrderedDict,
+    MappingProxy,
+    OrderedDict,
+    SequenceProxy,
+    SetProxy,
+)
+
+
+def test_ordered_dict_relative_order() -> None:
+    mapping = OrderedDict(a=1, d=4)
+    mapping.insert_before('d', 'b', 2)
+    mapping.insert_after('b', 'c', 3)
+    mapping['b'] = 20
+    assert list(mapping.items()) == [('a', 1), ('b', 20), ('c', 3), ('d', 4)]
+    mapping.move_before('d', 'a')
+    mapping.move_after('a', 'c')
+    mapping.move_after('a', 'a')
+    assert list(mapping) == ['d', 'b', 'c', 'a']
+    mapping.move_to_end('c', last=False)
+    assert list(reversed(mapping)) == ['a', 'b', 'd', 'c']
+    assert mapping.popitem(last=False) == ('c', 3)
+    assert mapping.popitem() == ('a', 1)
+    assert list(mapping) == ['d', 'b']
+
+
+def test_ordered_dict_checks_anchors_and_duplicate_keys() -> None:
+    key = (1, 2)
+    missing = (3, 4)
+    mapping: OrderedDict[tuple[int, int], int] = OrderedDict({key: 3})
+    with pytest.raises(KeyError) as error:
+        mapping.insert_after(missing, key, 4)
+    assert error.value.args == (missing,)
+    with pytest.raises(KeyError) as error:
+        mapping.insert_before(key, key, 4)
+    assert error.value.args == (key,)
+    assert list(mapping.items()) == [(key, 3)]
+
+
+def test_ordered_iterator_checks_structural_mutations() -> None:
+    mapping = OrderedDict(a=1, b=2)
+    iterator = iter(mapping)
+    mapping['b'] = 4
+    assert next(iterator) == 'a'
+    mapping.move_before('b', 'a')
+    with pytest.raises(RuntimeError, match='mutated during iteration'):
+        next(iterator)
+
+
+def test_ordered_dictionary_views() -> None:
+    mapping = OrderedDict(a=1, b=2)
+    keys, items, values = mapping.keys(), mapping.items(), mapping.values()
+    assert isinstance(mapping, dict)
+    assert type(mapping).__base__ is dict
+    assert type(keys).__base__ is type({}.keys())
+    assert type(items).__base__ is type({}.items())
+    assert type(values).__base__ is type({}.values())
+    mapping['c'] = 3
+    assert list(reversed(keys)) == ['c', 'b', 'a']
+    assert list(reversed(items)) == [('c', 3), ('b', 2), ('a', 1)]
+    assert list(reversed(values)) == [3, 2, 1]
+    assert keys.mapping['c'] == items.mapping['c'] == values.mapping['c'] == 3
+    assert keys == {'a', 'b', 'c'}
+    assert keys | {'d'} == {'a', 'b', 'c', 'd'}
+    assert keys & {'b', 'd'} == {'b'}
+    assert keys - {'a', 'b'} == {'c'}
+    assert keys ^ {'a', 'd'} == {'b', 'c', 'd'}
+    assert keys.isdisjoint({'d'})
+    assert {'a'} < keys <= {'a', 'b', 'c'}
+    assert items & {('c', 3), ('d', 4)} == {('c', 3)}
+    assert isinstance(items.mapping, MappingProxyType)
+
+
+def test_ordered_mapping_construction_and_pickle() -> None:
+    mapping = OrderedDict({'a': 1}) | {'b': 2}
+    assert list(({'b': 3} | mapping).items()) == [('b', 2), ('a', 1)]
+    mapping |= [('a', 5), ('c', 3)]
+    restored = pickle.loads(pickle.dumps(mapping))
+    assert isinstance(restored, OrderedDict)
+    assert restored == mapping
+    assert OrderedDict.fromkeys('ab', 1) == {'a': 1, 'b': 1}
+
+
+def test_casefold_dictionary_views_are_live() -> None:
+    mapping = CaseFoldDict({'Straße': 4})
+    keys, items = mapping.keys(), mapping.items()
+    assert 'STRASSE' in keys
+    assert ('Straße', 4) in items
+    assert ('Straße', 5) not in items
+    assert keys & {'strasse'} == {'strasse'}
+    mapping |= {'SECOND': 5}
+    assert list(reversed(items)) == [('second', 5), ('strasse', 4)]
+    assert items.mapping['Second'] == 5
+    assert mapping.popitem() == ('second', 5)
+
+    snapshot = FrozenCaseFoldDict(mapping)
+    mapping['strasse'] = 6
+    assert ('STRASSE', 4) in snapshot.items()
+    assert snapshot.keys().mapping['STRASSE'] == 4
+
+
+def test_sequence_proxy_keeps_live_read_only_sequence() -> None:
+    source = [1, 2]
+    proxy = SequenceProxy(source)
+    source.extend([2, 3])
+    assert isinstance(proxy, Sequence)
+    assert list(proxy) == [1, 2, 2, 3]
+    assert proxy[-1] == 3
+    assert proxy[1:3] == [2, 2]
+    assert list(reversed(proxy)) == [3, 2, 2, 1]
+    assert proxy.count(2) == 2
+    assert proxy.index(2, 2) == 2
+    assert 3 in proxy
+    assert not hasattr(proxy, 'append')
+
+
+@pytest.mark.parametrize('source', [{0: 1}, frozendict.fromkeys((0,), 1), type('D', (dict,), {})()])
+def test_sequence_proxy_rejects_mappings(source: object) -> None:
+    with pytest.raises(TypeError, match='requires a sequence'):
+        SequenceProxy(cast(Sequence[int], source))
+
+
+def test_set_proxy_supports_set_operations_in_both_directions() -> None:
+    source = {1, 2}
+    proxy = SetProxy(source)
+    source.add(3)
+    assert isinstance(proxy, Collection)
+    assert len(proxy) == 3 and 3 in proxy
+    assert proxy == {1, 2, 3}
+    assert proxy & {2, 4} == {2, 4} & proxy == {2}
+    assert proxy | {4} == {4} | proxy == {1, 2, 3, 4}
+    assert proxy ^ {2, 4} == {2, 4} ^ proxy == {1, 3, 4}
+    assert proxy - {2, 4} == {1, 3}
+    assert {2, 4} - proxy == {4}
+    assert {1, 2} < proxy <= {1, 2, 3}
+    assert {1, 2, 3, 4} > proxy >= {1, 2, 3}
+    assert not hasattr(proxy, 'union')
+    assert not hasattr(proxy, 'intersection')
+    assert not hasattr(proxy, 'isdisjoint')
+    assert not hasattr(proxy, 'add')
+
+    alias = proxy
+    proxy |= {4}
+    assert proxy == {1, 2, 3, 4}
+    assert alias == source == {1, 2, 3}
+
+
+def test_set_proxy_preserves_backing_operator_results() -> None:
+    left = SetProxy(frozenset({1, 2}))
+    right = SetProxy({2, 3})
+    assert type(left | right) is frozenset
+    assert type(right | left) is set
+    assert left - right == frozenset({1})
+    assert left ^ right == frozenset({1, 3})
+    with pytest.raises(TypeError):
+        _ = left | cast(frozenset[int], [2, 3])
+
+
+def test_proxy_ownership_is_visible_to_gc() -> None:
+    class Source(list[object]):
+        pass
+
+    source = Source()
+    reference = weakref.ref(source)
+    proxy: SequenceProxy[object] = SequenceProxy(source)
+    source.append(proxy)
+    del source, proxy
+    gc.collect()
+    assert reference() is None
+
+
+def test_identity_dict_releases_cycles() -> None:
+    class Key:
+        pass
+
+    key = Key()
+    reference = weakref.ref(key)
+    mapping: IdentityDict[Key, object] = IdentityDict()
+    mapping[key] = mapping
+    del key, mapping
+    gc.collect()
+    assert reference() is None
+
+
+def test_mapping_proxy_is_stdlib_type() -> None:
+    assert MappingProxy is MappingProxyType
+    backing = {'a': 1}
+    proxy: Mapping[str, int] = MappingProxy(backing)
+    backing['a'] = 2
+    assert proxy['a'] == 2
+
+
+def test_keyed_ordered_dict_extracts_keys_for_relative_insertions() -> None:
+    mapping = KeyedOrderedDict(['abc', 'xyz'], key=lambda value: value[0])
+    mapping.insert_before('x', 'def')
+    mapping.insert_after('a', 'ghi')
+    assert list(mapping) == ['a', 'g', 'd', 'x']
+    assert list(reversed(mapping.values())) == ['xyz', 'def', 'ghi', 'abc']
+    mapping.move_after('a', 'x')
+    assert list(mapping) == ['g', 'd', 'x', 'a']
+    with pytest.raises(KeyError):
+        mapping.insert_after('a', 'another')
+
+
+def test_ordered_checks_keys_before_reordering() -> None:
+    class Key:
+        def __hash__(self) -> int:
+            raise ValueError('invalid key')
+
+    mapping: OrderedDict[object, int] = OrderedDict(a=1, b=2)
+    with pytest.raises(ValueError, match='invalid key'):
+        mapping.insert_before('a', Key(), 3)
+    assert list(mapping.items()) == [('a', 1), ('b', 2)]
+
+
+def test_identity_dict_never_calls_key_hash_or_equality() -> None:
+    class Key:
+        def __hash__(self) -> int:
+            raise AssertionError
+
+        def __eq__(self, other: object) -> bool:
+            raise AssertionError
+
+    first, second, unknown = Key(), Key(), Key()
+    mapping = IdentityDict([(first, 1), (second, 2)])
+    assert mapping[first] == 1
+    assert mapping[second] == 2
+    assert mapping.keys().isdisjoint([unknown])
+    assert (unknown, 1) not in mapping.items()
+    del mapping[first]
+    assert list(mapping) == [second]
+
+
+def test_sequence_proxy_keeps_source_iteration_private() -> None:
+    source = [1, 2]
+    iterator = iter(SequenceProxy(source))
+    with pytest.raises(TypeError):
+        pickle.dumps(iterator)
+    source.append(3)
+    assert list(iterator) == [1, 2, 3]
+
+
+def test_sequence_proxy_delegates_sequence_specific_search() -> None:
+    sequence = SequenceProxy('Straße Straße')
+    assert sequence.count('Straße') == 2
+    assert sequence.index('Straße', 1) == 7
+
+    class Indexed:
+        def __getitem__(self, index: int, /) -> int:
+            return (2, 3, 4)[index]
+
+        def __len__(self) -> int:
+            return 3
+
+    indexed = SequenceProxy(cast(Sequence[int], Indexed()))
+    assert indexed.index(3, 0, 2) == 1
+    assert indexed.count(2) == 1
+
+
+def test_identity_dictionary_views_follow_dict_protocol() -> None:
+    a, b, c = object(), object(), object()
+    mapping: IdentityDict[object, int] = IdentityDict([(a, 1), (b, 2)])
+    keys, items, values = mapping.keys(), mapping.items(), mapping.values()
+    mapping[c] = 3
+    assert list(reversed(keys)) == [c, b, a]
+    assert list(reversed(items)) == [(c, 3), (b, 2), (a, 1)]
+    assert list(reversed(values)) == [3, 2, 1]
+    assert keys.mapping[c] == items.mapping[c] == values.mapping[c] == 3
+    assert keys & [b] == {b}
+    assert keys | {b} == {a, b, c}
+    assert {a} - keys == set()
+    assert keys ^ {c} == {a, b}
+    assert keys.isdisjoint([object()])
+    assert items == {(a, 1), (b, 2), (c, 3)}
+    assert {b} < keys
+
+
+def test_identity_items_xor_cancels_matching_unhashable_entries() -> None:
+    key: list[int] = []
+    left: IdentityDict[object, object] = IdentityDict([(key, [])])
+    right: IdentityDict[object, object] = IdentityDict([(key, []), ('extra', 1)])
+    assert left.items() ^ right.items() == {('extra', 1)}
+
+
+def test_ordered_adjacent_move_does_not_invalidate_iterator() -> None:
+    mapping = OrderedDict(a=1, b=2, c=3, d=4)
+    iterator = iter(mapping)
+    assert next(iterator) == 'a'
+    mapping.move_before('c', 'd')
+    mapping.move_after('d', 'c')
+    mapping.move_after('b', 'a')
+    assert list(iterator) == ['b', 'c', 'd']
+
+
+def test_ordered_node_index_handles_hash_collisions_and_deletion() -> None:
+    class Key:
+        def __init__(self, value: int) -> None:
+            self.value = value
+
+        def __hash__(self) -> int:
+            return 0
+
+        def __eq__(self, other: object) -> bool:
+            return isinstance(other, Key) and self.value == other.value
+
+    keys = [Key(i) for i in range(32)]
+    mapping = OrderedDict.fromkeys(keys, 0)
+    for key in keys[::2]:
+        del mapping[Key(key.value)]
+    for key in keys[::2]:
+        mapping.insert_before(Key(31), key, key.value)
+    mapping.move_after(Key(9), Key(31))
+    assert list(mapping) == [key for key in keys[1:31:2] if key.value != 9] + [
+        *keys[::2],
+        keys[31],
+        keys[9],
+    ]
+    assert next(iter(mapping)) is keys[1]
+
+
+def test_identity_table_preserves_order_through_compaction_and_lifo_pop() -> None:
+    keys = [[i] for i in range(256)]
+    mapping = IdentityDict((key, i) for i, key in enumerate(keys))
+    for key in keys[::2]:
+        del mapping[key]
+    for i, key in enumerate(keys[::2]):
+        mapping[key] = i
+    order = keys[1::2] + keys[::2]
+    assert all(left is right for left, right in zip(mapping, order, strict=True))
+    assert all(
+        left is right for left, right in zip(reversed(mapping), reversed(order), strict=True)
+    )
+
+    for key in reversed(order):
+        assert mapping.popitem()[0] is key
+    with pytest.raises(KeyError):
+        mapping.popitem()
+
+    for key in keys:
+        mapping[key] = 0
+    assert list(mapping.values()) == [0] * len(keys)
+
+
+def test_identity_iterators_observe_value_replacement_and_check_structural_changes() -> None:
+    keys = [object() for _ in range(3)]
+    mapping = IdentityDict((key, i) for i, key in enumerate(keys))
+    values = iter(mapping.values())
+    assert next(values) == 0
+    mapping[keys[1]] = 10
+    assert next(values) == 10
+
+    iterator = iter(mapping.items())
+    del mapping[keys[0]]
+    mapping[keys[0]] = 20
+    with pytest.raises(RuntimeError, match='changed during iteration'):
+        next(iterator)
+
+
+def test_identity_clear_can_be_reentered_by_value_finalizer() -> None:
+    mapping: IdentityDict[object, object] = IdentityDict()
+    survivor = object()
+
+    class Value:
+        def __del__(self) -> None:
+            mapping[survivor] = 'finalized'
+
+    mapping[object()] = Value()
+    mapping.clear()
+    assert list(mapping.items()) == [(survivor, 'finalized')]
