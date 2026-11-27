@@ -383,3 +383,29 @@ def test_identity_clear_can_be_reentered_by_value_finalizer() -> None:
     mapping[object()] = Value()
     mapping.clear()
     assert list(mapping.items()) == [(survivor, 'finalized')]
+
+
+def test_identity_setdefault_reuses_deleted_slots_without_changing_order() -> None:
+    keys = [[0] for _ in range(64)]
+    default = object()
+    mapping = IdentityDict((key, default) for key in keys)
+    removed = keys[::2]
+    for key in removed:
+        del mapping[key]
+    for key in keys[1::2]:
+        assert mapping.setdefault(key, object()) is default
+    for key in removed:
+        assert mapping.setdefault(key, default) is default
+    assert list(map(id, mapping)) == list(map(id, keys[1::2] + removed))
+
+
+def test_identity_compact_copy_owns_entries_and_keeps_source_order() -> None:
+    keys = [[0] for _ in range(64)]
+    members = [object() for _ in keys]
+    original = IdentityDict(zip(keys, members, strict=True))
+    copied = original.copy()
+    assert next(iter(copied)) is keys[0]
+    assert list(copied.values()) == members
+    original.clear()
+    assert list(map(id, copied)) == list(map(id, keys))
+    assert list(copied.values()) == members

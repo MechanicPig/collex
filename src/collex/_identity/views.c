@@ -74,9 +74,15 @@ iter_next(IdentityIterator *self)
         }
         Py_INCREF(entry.key);
         Py_INCREF(entry.value);
-        PyObject *pair = PyTuple_Pack(2, entry.key, entry.value);
-        Py_DECREF(entry.key);
-        Py_DECREF(entry.value);
+        /* Allocation may run the GC. Own both references before it can run. */
+        PyObject *pair = PyTuple_New(2);
+        if (pair == NULL) {
+            Py_DECREF(entry.key);
+            Py_DECREF(entry.value);
+            return NULL;
+        }
+        PyTuple_SET_ITEM(pair, 0, entry.key);
+        PyTuple_SET_ITEM(pair, 1, entry.value);
         return pair;
     }
     iter_clear(self);

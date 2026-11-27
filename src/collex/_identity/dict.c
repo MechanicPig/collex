@@ -1,4 +1,5 @@
 #include "dict.h"
+#include <string.h>
 
 static PyTypeObject IdentityDictType;
 
@@ -9,10 +10,10 @@ static PyTypeObject IdentityDictType;
 /* As in dictobject.c, a sparse index points into a dense insertion-order
    array. Deletion leaves holes. The next rebuild compacts the entries. */
 static Py_ssize_t
-find_slot(IdentityDictObject *self, PyObject *key)
+probe_slot(IdentityDictObject *self, PyObject *key, Py_hash_t hash)
 {
     size_t mask = (size_t)self->capacity - 1;
-    size_t perturb = (size_t)Py_HashPointer(key);
+    size_t perturb = (size_t)hash;
     size_t slot = perturb & mask;
     Py_ssize_t dummy = INDEX_EMPTY;
 
@@ -32,6 +33,12 @@ find_slot(IdentityDictObject *self, PyObject *key)
         perturb >>= 5;
         slot = (slot * 5 + perturb + 1) & mask;
     }
+}
+
+static Py_ssize_t
+find_slot(IdentityDictObject *self, PyObject *key)
+{
+    return probe_slot(self, key, Py_HashPointer(key));
 }
 
 static Py_ssize_t
@@ -229,34 +236,44 @@ identity_remove(IdentityDictObject *self, PyObject *key)
 }
 
 static int
+insert_missing(IdentityDictObject *self, PyObject *key, PyObject *value,
+               Py_hash_t hash, Py_ssize_t slot)
+{
+    if (self->capacity == 0 || self->nentries == usable_entries(self->capacity) ||
+        self->filled == usable_entries(self->capacity)) {
+        if (resize_table(self) < 0) {
+            return -1;
+        }
+        slot = probe_slot(self, key, hash);
+    }
+    append_entry(self, slot, (IdentityEntry){Py_NewRef(key), Py_NewRef(value)});
+    ++self->version;
+    return 0;
+}
+
+static int
 identity_ass_subscript(PyObject *op, PyObject *key, PyObject *value)
 {
     IdentityDictObject *self = (IdentityDictObject *)op;
     if (value == NULL) {
         return identity_remove(self, key);
     }
+    Py_hash_t hash = Py_HashPointer(key);
     Py_ssize_t slot = INDEX_EMPTY;
     if (self->capacity != 0) {
-        slot = find_slot(self, key);
+        slot = probe_slot(self, key, hash);
         Py_ssize_t index = self->indices[slot];
         if (index >= 0) {
             IdentityEntry *entry = &self->entries[index];
             PyObject *old = entry->value;
-            entry->value = Py_NewRef(value);
-            Py_DECREF(old);
+            if (old != value) {
+                entry->value = Py_NewRef(value);
+                Py_DECREF(old);
+            }
             return 0;
         }
     }
-    if (self->capacity == 0 || self->nentries == usable_entries(self->capacity) ||
-        self->filled == usable_entries(self->capacity)) {
-        if (resize_table(self) < 0) {
-            return -1;
-        }
-        slot = find_slot(self, key);
-    }
-    append_entry(self, slot, (IdentityEntry){Py_NewRef(key), Py_NewRef(value)});
-    ++self->version;
-    return 0;
+    return insert_missing(self, key, value, hash, slot);
 }
 
 static Py_ssize_t
@@ -283,6 +300,18 @@ identity_table_copy(IdentityDictObject *dest, IdentityDictObject *src)
     }
     if (allocate_table(dest, capacity) < 0) {
         return -1;
+    }
+    if (capacity == src->capacity &&
+        src->nentries == src->base.ma_used && src->filled == src->base.ma_used) {
+        memcpy(dest->indices, src->indices, (size_t)capacity * sizeof(*dest->indices));
+        memcpy(dest->entries, src->entries, (size_t)src->nentries * sizeof(*dest->entries));
+        for (Py_ssize_t i = 0; i < src->nentries; ++i) {
+            Py_INCREF(dest->entries[i].key);
+            Py_INCREF(dest->entries[i].value);
+        }
+        dest->base.ma_used = dest->filled = dest->nentries = src->nentries;
+        ++dest->version;
+        return 0;
     }
     for (Py_ssize_t i = 0; i < src->nentries; ++i) {
         IdentityEntry entry = src->entries[i];
@@ -486,11 +515,17 @@ identity_setdefault(PyObject *self, PyObject *args)
         return NULL;
     }
     if (Py_IS_TYPE(self, &IdentityDictType)) {
-        PyObject *present = identity_value_ref((IdentityDictObject *)self, key);
-        if (present != NULL) {
-            return present;
+        IdentityDictObject *mapping = (IdentityDictObject *)self;
+        Py_hash_t hash = Py_HashPointer(key);
+        Py_ssize_t slot = INDEX_EMPTY;
+        if (mapping->capacity != 0) {
+            slot = probe_slot(mapping, key, hash);
+            Py_ssize_t index = mapping->indices[slot];
+            if (index >= 0) {
+                return Py_NewRef(mapping->entries[index].value);
+            }
         }
-        if (identity_ass_subscript(self, key, fallback) < 0) {
+        if (insert_missing(mapping, key, fallback, hash, slot) < 0) {
             return NULL;
         }
         return Py_NewRef(fallback);
