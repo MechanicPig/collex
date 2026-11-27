@@ -1,4 +1,4 @@
-from collections.abc import Iterator, MutableSet
+from collections.abc import Callable, Iterator, MutableSet
 from copy import copy
 from pickle import dumps, loads
 from weakref import ref
@@ -18,7 +18,7 @@ def test_identity_set_keeps_equal_unhashable_objects_separate() -> None:
     assert not hasattr(values, '__reversed__')
     assert IdentitySet([first]) != IdentitySet([second])
     assert values == IdentitySet([second, first])
-    assert repr(values) == 'IdentitySet([[1], [1]])'
+    assert repr(values) == 'IdentitySet({[1], [1]})'
 
 
 def test_identity_set_does_not_call_hash_or_equality() -> None:
@@ -45,7 +45,7 @@ def test_identity_set_mutations_and_iterator_invalidation() -> None:
     values.add(first)
     assert next(iterator) in IdentitySet([first, second])
     values.add(third)
-    with pytest.raises(RuntimeError, match='changed during iteration'):
+    with pytest.raises(RuntimeError, match='changed size during iteration'):
         next(iterator)
 
     values.discard(missing)
@@ -121,7 +121,7 @@ def test_identity_set_interoperates_with_set_operands_and_proxy() -> None:
 def test_identity_set_copy_and_pickle_support_self_membership() -> None:
     members: IdentitySet[object] = IdentitySet()
     members.add(members)
-    assert repr(members) == 'IdentitySet([...])'
+    assert repr(members) == 'IdentitySet({IdentitySet(...)})'
     copied = copy(members)
     assert next(iter(copied)) is members
     restored = loads(dumps(members))
@@ -172,3 +172,116 @@ def test_identity_set_inplace_operations_exchange_inline_and_heap_tables() -> No
     assert not values
     values.add(keys[0])
     assert values.pop() is keys[0]
+
+
+@pytest.mark.parametrize('factory', [set, IdentitySet])
+def test_set_iterators_check_size_and_keep_invalidated_state(
+    factory: Callable[[list[object]], set[object] | IdentitySet[object]],
+) -> None:
+    a, b, c = object(), object(), object()
+    values = factory([a, b])
+    iterator = iter(values)
+    values.remove(a)
+    values.add(c)
+    assert all(member in values for member in iterator)
+
+    iterator = iter(values)
+    values.add(a)
+    with pytest.raises(RuntimeError, match='changed size during iteration'):
+        next(iterator)
+    values.remove(a)
+    with pytest.raises(RuntimeError, match='changed size during iteration'):
+        next(iterator)
+
+
+@pytest.mark.parametrize('factory', [set, IdentitySet])
+def test_difference_update_removes_yielded_values_before_an_iterator_error(
+    factory: Callable[[list[object]], set[object] | IdentitySet[object]],
+) -> None:
+    a, b = object(), object()
+    values = factory([a, b])
+
+    def keys() -> Iterator[object]:
+        yield a
+        raise ValueError('failed input')
+
+    with pytest.raises(ValueError, match='failed input'):
+        values.difference_update(keys())
+    assert a not in values
+    assert b in values
+
+
+@pytest.mark.parametrize('factory', [set, IdentitySet])
+def test_intersection_uses_the_live_receiver_during_iteration(
+    factory: Callable[[list[object]], set[object] | IdentitySet[object]],
+) -> None:
+    a, b = object(), object()
+    values = factory([a])
+
+    def keys() -> Iterator[object]:
+        values.remove(a)
+        values.add(b)
+        yield b
+
+    result = values.intersection(keys())
+    assert len(result) == 1 and b in result
+
+
+@pytest.mark.parametrize('factory', [set, IdentitySet])
+def test_empty_intersection_still_consumes_the_iterable(
+    factory: Callable[[list[object]], set[object] | IdentitySet[object]],
+) -> None:
+    values = factory([])
+
+    def keys() -> Iterator[object]:
+        yield object()
+        raise ValueError('failed input')
+
+    with pytest.raises(ValueError, match='failed input'):
+        values.intersection(keys())
+
+
+def test_set_iterator_pickling_preserves_the_remaining_members() -> None:
+    values = IdentitySet([1, 2, 3])
+    iterator = iter(values)
+    consumed = next(iterator)
+    restored = loads(dumps(iterator))
+    assert set(restored) == set(iterator) == {1, 2, 3} - {consumed}
+
+
+def test_identity_set_shallow_copy_preserves_subclass_state() -> None:
+    class TaggedSet(IdentitySet[object]):
+        label: str
+
+    a = object()
+    values = TaggedSet([a])
+    values.label = 'tag'
+    copied = copy(values)
+    assert isinstance(copied, TaggedSet)
+    assert copied.label == 'tag'
+    assert a in copied
+    assert type(values.copy()) is IdentitySet
+    assert IdentitySet().__sizeof__() == set().__sizeof__()
+
+
+def test_builtin_set_operands_use_stored_members() -> None:
+    class HiddenSet(set[object]):
+        def __iter__(self) -> Iterator[object]:
+            return iter(())
+
+    a, b = object(), object()
+    other = HiddenSet([a])
+    values = IdentitySet([a, b])
+    assert values.intersection(other) == IdentitySet([a])
+    assert values.difference(other) == IdentitySet([b])
+    assert values.issuperset(other)
+    assert IdentitySet(other) == IdentitySet([a])
+
+
+def test_identity_set_reduce_uses_a_member_list_for_ordinary_sets() -> None:
+    values = IdentitySet([1, 2])
+    cls, args, state = values.__reduce__()
+    assert cls is IdentitySet
+    assert len(args) == 1 and isinstance(args[0], list)
+    assert set(args[0]) == {1, 2}
+    assert state is None

@@ -15,7 +15,7 @@ references to both keys and values, and its views iterate the entries in place.
 `IdentitySet` embeds CPython's `PySetObject` and stores members in its `setentry`
 slots. Probing compares object pointers directly.
 Iteration order is unspecified, and `pop()` removes an arbitrary member.
-Set operators take set-like operands. The named set operations accept any
+Set operators take identity sets, sets, and frozensets. The named set operations accept any
 iterable, with membership matched by identity. Set equality is defined
 between identity sets.
 

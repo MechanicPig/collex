@@ -7,17 +7,14 @@
 #define LINEAR_PROBES 9
 #define PERTURB_SHIFT 5
 
-typedef struct {
-    PySetObject base;
-    size_t version;
-} IdentitySetObject;
+typedef PySetObject IdentitySetObject;
 
 typedef struct {
     PyObject_HEAD
     IdentitySetObject *set;
     Py_ssize_t position;
     Py_ssize_t remaining;
-    size_t version;
+    Py_ssize_t used;
 } IdentitySetIterator;
 
 static PyObject deleted_key;
@@ -61,7 +58,7 @@ reset_table(PySetObject *base)
     memset(base->smalltable, 0, sizeof(base->smalltable));
     base->table = base->smalltable;
     base->mask = PySet_MINSIZE - 1;
-    base->used = base->fill = base->finger = 0;
+    base->used = base->fill = 0;
     base->hash = -1;
 }
 
@@ -110,7 +107,7 @@ rebuild_table(PySetObject *base, size_t minimum)
 static int
 set_table_add(IdentitySetObject *self, PyObject *key)
 {
-    PySetObject *base = &self->base;
+    PySetObject *base = self;
     Py_hash_t hash = Py_HashPointer(key);
     setentry *slot = find_slot(base->table, (size_t)base->mask, key, hash, 1);
     if (slot->key == key) {
@@ -130,28 +127,26 @@ set_table_add(IdentitySetObject *self, PyObject *key)
     }
     *slot = (setentry){Py_NewRef(key), hash};
     ++base->used;
-    ++self->version;
     return 0;
 }
 
 static int
 set_table_contains(PyObject *op, PyObject *key)
 {
-    PySetObject *base = &((IdentitySetObject *)op)->base;
+    PySetObject *base = ((IdentitySetObject *)op);
     return find_slot(base->table, (size_t)base->mask, key, Py_HashPointer(key), 0)->key == key;
 }
 
 static int
 set_table_discard(IdentitySetObject *self, PyObject *key)
 {
-    PySetObject *base = &self->base;
+    PySetObject *base = self;
     setentry *slot = find_slot(base->table, (size_t)base->mask, key, Py_HashPointer(key), 0);
     if (slot->key != key) {
         return 0;
     }
     *slot = (setentry){&deleted_key, -1};
     --base->used;
-    ++self->version;
     Py_DECREF(key);
     return 1;
 }
@@ -173,9 +168,9 @@ set_table_remove(IdentitySetObject *self, PyObject *key)
 static PyObject *
 set_table_pop(IdentitySetObject *self)
 {
-    PySetObject *base = &self->base;
+    PySetObject *base = self;
     if (base->used == 0) {
-        PyErr_SetString(PyExc_KeyError, "pop from an empty IdentitySet");
+        PyErr_SetString(PyExc_KeyError, "pop from an empty set");
         return NULL;
     }
     Py_ssize_t i = base->finger & base->mask;
@@ -186,16 +181,15 @@ set_table_pop(IdentitySetObject *self)
     base->table[i] = (setentry){&deleted_key, -1};
     base->finger = i + 1;
     --base->used;
-    ++self->version;
     return key;
 }
 
 static int
 set_table_copy(IdentitySetObject *dest, IdentitySetObject *source)
 {
-    PySetObject *base = &source->base;
+    PySetObject *base = source;
     if (base->used >= PySet_MINSIZE / 2 &&
-        rebuild_table(&dest->base, (size_t)base->used * 2) < 0) {
+        rebuild_table(dest, (size_t)base->used * 2) < 0) {
         return -1;
     }
     for (Py_ssize_t i = 0; i <= base->mask; ++i) {
@@ -210,7 +204,7 @@ set_table_copy(IdentitySetObject *dest, IdentitySetObject *source)
 static int
 set_table_traverse(IdentitySetObject *self, visitproc visit, void *arg)
 {
-    PySetObject *base = &self->base;
+    PySetObject *base = self;
     for (Py_ssize_t i = 0; i <= base->mask; ++i) {
         setentry *entry = &base->table[i];
         if (slot_is_active(entry)) {
@@ -223,7 +217,7 @@ set_table_traverse(IdentitySetObject *self, visitproc visit, void *arg)
 static int
 set_table_clear(IdentitySetObject *self)
 {
-    PySetObject *base = &self->base;
+    PySetObject *base = self;
     setentry small[PySet_MINSIZE];
     setentry *old = base->table;
     int allocated = old != base->smalltable;
@@ -234,9 +228,6 @@ set_table_clear(IdentitySetObject *self)
     }
 
     reset_table(base);
-    if (used != 0) {
-        ++self->version;
-    }
     for (setentry *entry = old; used != 0; ++entry) {
         if (slot_is_active(entry)) {
             --used;
@@ -253,7 +244,7 @@ static void
 set_table_dealloc(IdentitySetObject *self)
 {
     PyObject_GC_UnTrack(self);
-    if (self->base.weakreflist != NULL) {
+    if (self->weakreflist != NULL) {
         PyObject_ClearWeakRefs((PyObject *)self);
     }
     set_table_clear(self);
@@ -263,7 +254,7 @@ set_table_dealloc(IdentitySetObject *self)
 static PyObject *
 set_table_sizeof(PyObject *op, PyObject *ignored)
 {
-    PySetObject *base = &((IdentitySetObject *)op)->base;
+    PySetObject *base = ((IdentitySetObject *)op);
     size_t size = (size_t)Py_TYPE(op)->tp_basicsize;
     if (base->table != base->smalltable) {
         size += ((size_t)base->mask + 1) * sizeof(setentry);
@@ -292,7 +283,7 @@ set_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     IdentitySetObject *self = (IdentitySetObject *)type->tp_alloc(type, 0);
     if (self != NULL) {
-        reset_table(&self->base);
+        reset_table(self);
     }
     return (PyObject *)self;
 }
@@ -303,16 +294,30 @@ set_new_empty(void)
     return (IdentitySetObject *)set_new(&IdentitySetType, NULL, NULL);
 }
 
+static PyObject *set_iter(IdentitySetObject *self);
+
+static PyObject *
+set_operand_iter(PyObject *source)
+{
+    if (is_identity_set(source)) {
+        return set_iter((IdentitySetObject *)source);
+    }
+    if (PyAnySet_Check(source)) {
+        return PySet_Type.tp_iter(source);
+    }
+    return PyObject_GetIter(source);
+}
+
 static int
 set_update_from(IdentitySetObject *self, PyObject *source)
 {
     if (source == (PyObject *)self) {
         return 0;
     }
-    if (is_identity_set(source) && self->base.fill == 0) {
+    if (is_identity_set(source) && self->fill == 0) {
         return set_table_copy(self, (IdentitySetObject *)source);
     }
-    PyObject *iterator = PyObject_GetIter(source);
+    PyObject *iterator = set_operand_iter(source);
     if (iterator == NULL) {
         return -1;
     }
@@ -371,23 +376,7 @@ as_identity_set(PyObject *other)
 static int
 operator_accepts(PyObject *other)
 {
-    if (is_identity_set(other) || PyAnySet_Check(other) ||
-        PyObject_TypeCheck(other, &PyDictKeys_Type) ||
-        PyObject_TypeCheck(other, &PyDictItems_Type)) {
-        return 1;
-    }
-    PyObject *abc = PyImport_ImportModule("collections.abc");
-    if (abc == NULL) {
-        return -1;
-    }
-    PyObject *type = PyObject_GetAttrString(abc, "Set");
-    Py_DECREF(abc);
-    if (type == NULL) {
-        return -1;
-    }
-    int result = PyObject_IsInstance(other, type);
-    Py_DECREF(type);
-    return result;
+    return is_identity_set(other) || PyAnySet_Check(other);
 }
 
 static PyObject *
@@ -444,7 +433,7 @@ static int
 add_matching(IdentitySetObject *result, IdentitySetObject *source,
              IdentitySetObject *other, int include_matches)
 {
-    PySetObject *base = &source->base;
+    PySetObject *base = source;
     for (Py_ssize_t i = 0; i <= base->mask; ++i) {
         setentry *entry = &base->table[i];
         PyObject *key = entry->key;
@@ -480,85 +469,113 @@ set_combine(IdentitySetObject *left, IdentitySetObject *right,
     return result;
 }
 
-/* Only matching identities need to be retained from an arbitrary iterable. */
 static IdentitySetObject *
-collect_matches(IdentitySetObject *left, PyObject *other)
+set_intersection_one(IdentitySetObject *left, PyObject *other)
 {
-    PyObject *iterator = PyObject_GetIter(other);
+    if (is_identity_set(other)) {
+        IdentitySetObject *right = (IdentitySetObject *)other;
+        if (left == right) {
+            return (IdentitySetObject *)set_copy(left, NULL);
+        }
+        if (left->used < right->used) {
+            return set_combine(right, left, SET_INTERSECTION);
+        }
+        return set_combine(left, right, SET_INTERSECTION);
+    }
+
+    PyObject *iterator = set_operand_iter(other);
     if (iterator == NULL) {
         return NULL;
     }
-    IdentitySetObject *matches = set_new_empty();
-    if (matches == NULL) {
+    IdentitySetObject *result = set_new_empty();
+    if (result == NULL) {
         Py_DECREF(iterator);
         return NULL;
     }
-    size_t version = left->version;
     PyObject *key;
-    int status = 0;
-    while (matches->base.used < left->base.used && (status = PyIter_NextItem(iterator, &key)) > 0) {
-        if (set_table_contains((PyObject *)left, key)) {
-            status = set_table_add(matches, key);
+    int status;
+    while ((status = PyIter_NextItem(iterator, &key)) > 0) {
+        int found = set_table_contains((PyObject *)left, key);
+        if (found) {
+            status = set_table_add(result, key);
         }
         Py_DECREF(key);
-        if (status < 0) {
-            break;
-        }
-        if (version != left->version) {
-            PyErr_SetString(PyExc_RuntimeError, "IdentitySet changed during iteration");
-            status = -1;
+        if (status < 0 || (found && result->used >= left->used)) {
             break;
         }
     }
     Py_DECREF(iterator);
     if (status < 0) {
-        Py_CLEAR(matches);
+        Py_CLEAR(result);
     }
-    return matches;
+    return result;
 }
 
 static IdentitySetObject *
-combine_iterables(IdentitySetObject *self, PyObject *args, enum set_operation operation)
+intersect_all(IdentitySetObject *self, PyObject *args)
 {
-    IdentitySetObject *result = (IdentitySetObject *)set_copy(self, NULL);
-    if (result == NULL) {
-        return NULL;
-    }
     Py_ssize_t n = PyTuple_GET_SIZE(args);
+    if (n == 0) {
+        return (IdentitySetObject *)set_copy(self, NULL);
+    }
+    IdentitySetObject *result = (IdentitySetObject *)Py_NewRef(self);
     for (Py_ssize_t i = 0; i < n; ++i) {
-        PyObject *other = PyTuple_GET_ITEM(args, i);
-        if (operation == SET_UNION) {
-            if (set_update_from(result, other) < 0) {
-                Py_CLEAR(result);
-                return NULL;
-            }
-        }
-        else {
-            IdentitySetObject *right = is_identity_set(other) ?
-                (IdentitySetObject *)Py_NewRef(other) : collect_matches(result, other);
-            if (right == NULL) {
-                Py_CLEAR(result);
-                return NULL;
-            }
-            IdentitySetObject *next = set_combine(result, right, operation);
-            Py_DECREF(right);
-            Py_DECREF(result);
-            result = next;
-            if (result == NULL) {
-                return NULL;
-            }
+        IdentitySetObject *next = set_intersection_one(result, PyTuple_GET_ITEM(args, i));
+        Py_DECREF(result);
+        result = next;
+        if (result == NULL) {
+            return NULL;
         }
     }
     return result;
 }
 
 static int
+discard_from_iterable(IdentitySetObject *self, PyObject *other)
+{
+    if ((PyObject *)self == other) {
+        return set_table_clear(self);
+    }
+    PyObject *iterator = set_operand_iter(other);
+    if (iterator == NULL) {
+        return -1;
+    }
+    PyObject *key;
+    int status;
+    while ((status = PyIter_NextItem(iterator, &key)) > 0) {
+        set_table_discard(self, key);
+        Py_DECREF(key);
+    }
+    Py_DECREF(iterator);
+    if (status < 0) {
+        return -1;
+    }
+    if (self->fill - self->used > self->mask / 4) {
+        size_t multiplier = self->used > 50000 ? 2 : 4;
+        return rebuild_table(self, (size_t)self->used * multiplier);
+    }
+    return 0;
+}
+
+static int
+discard_all(IdentitySetObject *self, PyObject *args)
+{
+    Py_ssize_t n = PyTuple_GET_SIZE(args);
+    for (Py_ssize_t i = 0; i < n; ++i) {
+        if (discard_from_iterable(self, PyTuple_GET_ITEM(args, i)) < 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int
 is_subset(IdentitySetObject *left, IdentitySetObject *right)
 {
-    if (left->base.used > right->base.used) {
+    if (left->used > right->used) {
         return 0;
     }
-    PySetObject *base = &left->base;
+    PySetObject *base = left;
     for (Py_ssize_t i = 0; i <= base->mask; ++i) {
         setentry *entry = &base->table[i];
         PyObject *key = entry->key;
@@ -573,11 +590,8 @@ is_subset(IdentitySetObject *left, IdentitySetObject *right)
 static void
 replace_contents(IdentitySetObject *self, IdentitySetObject *replacement)
 {
-    if (self->base.used == replacement->base.used && is_subset(self, replacement)) {
-        return;
-    }
-    PySetObject *left = &self->base;
-    PySetObject *right = &replacement->base;
+    PySetObject *left = self;
+    PySetObject *right = replacement;
     setentry *left_table = left->table;
     setentry *right_table = right->table;
     int left_inline = left_table == left->smalltable;
@@ -596,16 +610,13 @@ replace_contents(IdentitySetObject *self, IdentitySetObject *replacement)
     left->table = right_inline ? left->smalltable : right_table;
     right->table = left_inline ? right->smalltable : left_table;
 
-    Py_ssize_t mask = left->mask, used = left->used, fill = left->fill, finger = left->finger;
+    Py_ssize_t mask = left->mask, used = left->used, fill = left->fill;
     left->mask = right->mask;
     left->used = right->used;
     left->fill = right->fill;
-    left->finger = right->finger;
     right->mask = mask;
     right->used = used;
     right->fill = fill;
-    right->finger = finger;
-    ++self->version;
 }
 
 static PyObject *
@@ -634,7 +645,29 @@ set_symmetric_difference(IdentitySetObject *self, PyObject *other)
 static PyObject *
 set_symmetric_difference_update(IdentitySetObject *self, PyObject *other)
 {
-    return finish_update(self, (IdentitySetObject *)set_symmetric_difference(self, other));
+    if ((PyObject *)self == other) {
+        set_table_clear(self);
+        Py_RETURN_NONE;
+    }
+    IdentitySetObject *right = as_identity_set(other);
+    if (right == NULL) {
+        return NULL;
+    }
+    for (Py_ssize_t i = 0; i <= right->mask; ++i) {
+        setentry *entry = &right->table[i];
+        if (!slot_is_active(entry)) {
+            continue;
+        }
+        PyObject *key = Py_NewRef(entry->key);
+        int status = set_table_discard(self, key) ? 0 : set_table_add(self, key);
+        Py_DECREF(key);
+        if (status < 0) {
+            Py_DECREF(right);
+            return NULL;
+        }
+    }
+    Py_DECREF(right);
+    Py_RETURN_NONE;
 }
 
 static PyObject *
@@ -643,19 +676,19 @@ set_issubset(IdentitySetObject *self, PyObject *other)
     if (is_identity_set(other)) {
         return PyBool_FromLong(is_subset(self, (IdentitySetObject *)other));
     }
-    IdentitySetObject *matches = collect_matches(self, other);
+    IdentitySetObject *matches = set_intersection_one(self, other);
     if (matches == NULL) {
         return NULL;
     }
-    int result = matches->base.used == self->base.used;
+    int result = matches->used == self->used;
     Py_DECREF(matches);
     return PyBool_FromLong(result);
 }
 
 static PyObject *
-test_membership(IdentitySetObject *self, PyObject *other, int expected)
+test_membership(IdentitySetObject *self, PyObject *other, int expected, int native)
 {
-    PyObject *iterator = PyObject_GetIter(other);
+    PyObject *iterator = native ? set_operand_iter(other) : PyObject_GetIter(other);
     if (iterator == NULL) {
         return NULL;
     }
@@ -676,30 +709,48 @@ test_membership(IdentitySetObject *self, PyObject *other, int expected)
 static PyObject *
 set_issuperset(IdentitySetObject *self, PyObject *other)
 {
-    return test_membership(self, other, 1);
+    if (is_identity_set(other)) {
+        return PyBool_FromLong(is_subset((IdentitySetObject *)other, self));
+    }
+    return test_membership(self, other, 1, 1);
 }
 
 static PyObject *
 set_isdisjoint(IdentitySetObject *self, PyObject *other)
 {
-    return test_membership(self, other, 0);
+    if ((PyObject *)self == other) {
+        return PyBool_FromLong(self->used == 0);
+    }
+    return test_membership(self, other, 0,
+                           Py_IS_TYPE(other, &IdentitySetType) || PyAnySet_CheckExact(other));
 }
 
 static PyObject *
 set_binary(PyObject *left, PyObject *right, enum set_operation operation, int inplace)
 {
-    int accepted = operator_accepts(is_identity_set(left) ? right : left);
-    if (accepted < 0) {
-        return NULL;
-    }
-    if (!accepted) {
+    if (!operator_accepts(is_identity_set(left) ? right : left)) {
         Py_RETURN_NOTIMPLEMENTED;
     }
 
-    if (inplace && operation == SET_UNION) {
-        if (set_update_from((IdentitySetObject *)left, right) < 0) {
+    if (inplace) {
+        IdentitySetObject *self = (IdentitySetObject *)left;
+        PyObject *result;
+        switch (operation) {
+            case SET_UNION:
+                return set_update_from(self, right) < 0 ? NULL : Py_NewRef(left);
+            case SET_DIFFERENCE:
+                return discard_from_iterable(self, right) < 0 ? NULL : Py_NewRef(left);
+            case SET_SYMMETRIC_DIFFERENCE:
+                result = set_symmetric_difference_update(self, right);
+                break;
+            case SET_INTERSECTION:
+                result = finish_update(self, set_intersection_one(self, right));
+                break;
+        }
+        if (result == NULL) {
             return NULL;
         }
+        Py_DECREF(result);
         return Py_NewRef(left);
     }
     IdentitySetObject *a = as_identity_set(left);
@@ -710,11 +761,6 @@ set_binary(PyObject *left, PyObject *right, enum set_operation operation, int in
     IdentitySetObject *result = b == NULL ? NULL : set_combine(a, b, operation);
     Py_XDECREF(b);
     Py_DECREF(a);
-    if (result != NULL && inplace) {
-        replace_contents((IdentitySetObject *)left, result);
-        Py_DECREF(result);
-        return Py_NewRef(left);
-    }
     return (PyObject *)result;
 }
 
@@ -725,11 +771,7 @@ set_compare(PyObject *left, PyObject *right, int op)
         if (op == Py_EQ || op == Py_NE) {
             Py_RETURN_NOTIMPLEMENTED;
         }
-        int accepted = operator_accepts(right);
-        if (accepted < 0) {
-            return NULL;
-        }
-        if (!accepted) {
+        if (!operator_accepts(right)) {
             Py_RETURN_NOTIMPLEMENTED;
         }
     }
@@ -741,19 +783,19 @@ set_compare(PyObject *left, PyObject *right, int op)
     int result;
     switch (op) {
         case Py_EQ:
-            result = a == b || (a->base.used == b->base.used && is_subset(a, b));
+            result = a == b || (a->used == b->used && is_subset(a, b));
             break;
         case Py_NE:
-            result = a != b && (a->base.used != b->base.used || !is_subset(a, b));
+            result = a != b && (a->used != b->used || !is_subset(a, b));
             break;
         case Py_LT:
-            result = a->base.used < b->base.used && is_subset(a, b);
+            result = a->used < b->used && is_subset(a, b);
             break;
         case Py_LE:
             result = a == b || is_subset(a, b);
             break;
         case Py_GT:
-            result = a->base.used > b->base.used && is_subset(b, a);
+            result = a->used > b->used && is_subset(b, a);
             break;
         case Py_GE:
             result = a == b || is_subset(b, a);
@@ -769,7 +811,7 @@ set_compare(PyObject *left, PyObject *right, int op)
 static Py_ssize_t
 set_length(PyObject *op)
 {
-    return ((IdentitySetObject *)op)->base.used;
+    return ((IdentitySetObject *)op)->used;
 }
 
 static int
@@ -801,11 +843,12 @@ setiter_next(IdentitySetIterator *self)
     if (set == NULL) {
         return NULL;
     }
-    if (set->version != self->version) {
-        PyErr_SetString(PyExc_RuntimeError, "IdentitySet changed during iteration");
+    if (set->used != self->used) {
+        self->used = -1;
+        PyErr_SetString(PyExc_RuntimeError, "Set changed size during iteration");
         return NULL;
     }
-    PySetObject *base = &set->base;
+    PySetObject *base = set;
     while (self->position <= base->mask) {
         setentry *entry = &base->table[self->position++];
         if (slot_is_active(entry)) {
@@ -820,13 +863,44 @@ setiter_next(IdentitySetIterator *self)
 static PyObject *
 setiter_length_hint(IdentitySetIterator *self, PyObject *ignored)
 {
-    size_t remaining = self->set != NULL && self->version == self->set->version ?
+    Py_ssize_t remaining = self->set != NULL && self->used == self->set->used ?
         self->remaining : 0;
-    return PyLong_FromSize_t(remaining);
+    return PyLong_FromSsize_t(remaining);
+}
+
+static PyTypeObject IdentitySetIteratorType;
+
+static PyObject *
+setiter_reduce(IdentitySetIterator *self, PyObject *ignored)
+{
+    IdentitySetIterator *copy =
+        PyObject_GC_New(IdentitySetIterator, &IdentitySetIteratorType);
+    if (copy == NULL) {
+        return NULL;
+    }
+    copy->set = (IdentitySetObject *)Py_XNewRef(self->set);
+    copy->position = self->position;
+    copy->remaining = self->remaining;
+    copy->used = self->used;
+    PyObject_GC_Track(copy);
+    PyObject *items = PySequence_List((PyObject *)copy);
+    Py_DECREF(copy);
+    if (items == NULL) {
+        return NULL;
+    }
+    PyObject *builtins = PyImport_ImportModule("builtins");
+    PyObject *iter = builtins == NULL ? NULL : PyObject_GetAttrString(builtins, "iter");
+    Py_XDECREF(builtins);
+    if (iter == NULL) {
+        Py_DECREF(items);
+        return NULL;
+    }
+    return Py_BuildValue("N(N)", iter, items);
 }
 
 static PyMethodDef setiter_methods[] = {
     {"__length_hint__", (PyCFunction)setiter_length_hint, METH_NOARGS, NULL},
+    {"__reduce__", (PyCFunction)setiter_reduce, METH_NOARGS, NULL},
     {NULL},
 };
 
@@ -852,10 +926,33 @@ set_iter(IdentitySetObject *self)
     }
     iterator->set = (IdentitySetObject *)Py_NewRef(self);
     iterator->position = 0;
-    iterator->remaining = self->base.used;
-    iterator->version = self->version;
+    iterator->remaining = self->used;
+    iterator->used = self->used;
     PyObject_GC_Track(iterator);
     return (PyObject *)iterator;
+}
+
+static PyObject *
+set_repr_items(IdentitySetObject *self)
+{
+    Py_ssize_t used = self->used;
+    PyObject *items = PyList_New(used);
+    if (items == NULL) {
+        return NULL;
+    }
+    if (used != self->used) {
+        Py_DECREF(items);
+        PyErr_SetString(PyExc_RuntimeError, "Set changed size during repr");
+        return NULL;
+    }
+    Py_ssize_t index = 0;
+    for (Py_ssize_t i = 0; i <= self->mask; ++i) {
+        setentry *entry = &self->table[i];
+        if (slot_is_active(entry)) {
+            PyList_SET_ITEM(items, index++, Py_NewRef(entry->key));
+        }
+    }
+    return items;
 }
 
 static PyObject *
@@ -863,25 +960,35 @@ set_repr(IdentitySetObject *self)
 {
     PyObject *op = (PyObject *)self;
     int entered = Py_ReprEnter(op);
-    if (entered != 0) {
-        return entered < 0 ? NULL : PyUnicode_FromString("...");
+    if (entered < 0) {
+        return NULL;
     }
     PyObject *name = PyType_GetName(Py_TYPE(self));
     PyObject *result = NULL;
     if (name != NULL) {
-        if (self->base.used == 0) {
+        if (entered) {
+            result = PyUnicode_FromFormat("%U(...)", name);
+        }
+        else if (self->used == 0) {
             result = PyUnicode_FromFormat("%U()", name);
         }
         else {
-            PyObject *items = PySequence_List(op);
-            if (items != NULL) {
-                result = PyUnicode_FromFormat("%U(%R)", name, items);
-                Py_DECREF(items);
+            PyObject *items = set_repr_items(self);
+            PyObject *list_repr = items == NULL ? NULL : PyObject_Repr(items);
+            Py_XDECREF(items);
+            PyObject *contents = list_repr == NULL ? NULL :
+                PyUnicode_Substring(list_repr, 1, PyUnicode_GET_LENGTH(list_repr) - 1);
+            Py_XDECREF(list_repr);
+            if (contents != NULL) {
+                result = PyUnicode_FromFormat("%U({%U})", name, contents);
+                Py_DECREF(contents);
             }
         }
         Py_DECREF(name);
     }
-    Py_ReprLeave(op);
+    if (!entered) {
+        Py_ReprLeave(op);
+    }
     return result;
 }
 
@@ -892,26 +999,45 @@ set_reduce(PyObject *self, PyObject *ignored)
     if (items == NULL) {
         return NULL;
     }
-    PyObject *attributes = PyObject_CallMethod(self, "__getstate__", NULL);
-    PyObject *state = attributes == NULL ? NULL : PyTuple_Pack(2, items, attributes);
-    Py_DECREF(items);
-    Py_XDECREF(attributes);
+    PyObject *state = PyObject_CallMethod(self, "__getstate__", NULL);
     if (state == NULL) {
+        Py_DECREF(items);
         return NULL;
     }
-    PyObject *args = PyTuple_New(0);
-    PyObject *result = args == NULL ? NULL : PyTuple_Pack(3, Py_TYPE(self), args, state);
+
+    /* A self-member needs the receiver memoized before the items are restored. */
+    int recursive = 0;
+    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(items); ++i) {
+        if (PyList_GET_ITEM(items, i) == self) {
+            recursive = 1;
+            break;
+        }
+    }
+    PyObject *args;
+    if (recursive) {
+        args = PyTuple_New(0);
+        PyObject *recursive_state = PyTuple_Pack(3, Py_None, items, state);
+        Py_SETREF(state, recursive_state);
+    }
+    else {
+        args = PyTuple_Pack(1, items);
+    }
+    Py_DECREF(items);
+    PyObject *result = args == NULL || state == NULL ? NULL :
+        PyTuple_Pack(3, Py_TYPE(self), args, state);
     Py_XDECREF(args);
-    Py_DECREF(state);
+    Py_XDECREF(state);
     return result;
 }
 
 static PyObject *
 set_setstate(PyObject *self, PyObject *state)
 {
-    PyObject *members, *attributes, *slots = Py_None;
-    if (!PyArg_UnpackTuple(state, "__setstate__", 2, 2, &members, &attributes)) {
-        return NULL;
+    PyObject *members = NULL, *attributes = state, *slots = Py_None;
+    if (PyTuple_Check(state) && PyTuple_GET_SIZE(state) == 3 &&
+        PyTuple_GET_ITEM(state, 0) == Py_None) {
+        members = PyTuple_GET_ITEM(state, 1);
+        attributes = PyTuple_GET_ITEM(state, 2);
     }
     if (PyTuple_Check(attributes) &&
         !PyArg_UnpackTuple(attributes, "__setstate__", 2, 2, &attributes, &slots)) {
@@ -921,7 +1047,7 @@ set_setstate(PyObject *self, PyObject *state)
         PyErr_SetString(PyExc_TypeError, "invalid slot state for IdentitySet");
         return NULL;
     }
-    if (set_update_from((IdentitySetObject *)self, members) < 0 ||
+    if ((members != NULL && set_update_from((IdentitySetObject *)self, members) < 0) ||
         (attributes != Py_None && PyObject_SetAttrString(self, "__dict__", attributes) < 0)) {
         return NULL;
     }
@@ -946,31 +1072,46 @@ set_setstate(PyObject *self, PyObject *state)
 static PyObject *
 set_union(IdentitySetObject *self, PyObject *args)
 {
-    return (PyObject *)combine_iterables(self, args, SET_UNION);
+    IdentitySetObject *result = (IdentitySetObject *)set_copy(self, NULL);
+    if (result != NULL) {
+        PyObject *updated = set_update(result, args);
+        if (updated == NULL) {
+            Py_CLEAR(result);
+        }
+        Py_XDECREF(updated);
+    }
+    return (PyObject *)result;
 }
 
 static PyObject *
 set_intersection(IdentitySetObject *self, PyObject *args)
 {
-    return (PyObject *)combine_iterables(self, args, SET_INTERSECTION);
+    return (PyObject *)intersect_all(self, args);
 }
 
 static PyObject *
 set_intersection_update(IdentitySetObject *self, PyObject *args)
 {
-    return finish_update(self, combine_iterables(self, args, SET_INTERSECTION));
+    return finish_update(self, intersect_all(self, args));
 }
 
 static PyObject *
 set_difference(IdentitySetObject *self, PyObject *args)
 {
-    return (PyObject *)combine_iterables(self, args, SET_DIFFERENCE);
+    IdentitySetObject *result = (IdentitySetObject *)set_copy(self, NULL);
+    if (result != NULL && discard_all(result, args) < 0) {
+        Py_CLEAR(result);
+    }
+    return (PyObject *)result;
 }
 
 static PyObject *
 set_difference_update(IdentitySetObject *self, PyObject *args)
 {
-    return finish_update(self, combine_iterables(self, args, SET_DIFFERENCE));
+    if (discard_all(self, args) < 0) {
+        return NULL;
+    }
+    Py_RETURN_NONE;
 }
 static PyObject *
 set_union_operator(PyObject *left, PyObject *right)
@@ -1022,7 +1163,6 @@ set_symmetric_difference_operator_inplace(PyObject *left, PyObject *right)
 
 static PyMethodDef set_methods[] = {
     {"__class_getitem__", Py_GenericAlias, METH_O | METH_CLASS, NULL},
-    {"__copy__", (PyCFunction)set_copy, METH_NOARGS, NULL},
     {"__reduce__", set_reduce, METH_NOARGS, NULL},
     {"__setstate__", set_setstate, METH_O, NULL},
     {"__sizeof__", set_table_sizeof, METH_NOARGS, "Size of the object and its table."},
@@ -1083,7 +1223,7 @@ static PyTypeObject IdentitySetType = {
     .tp_iter = (getiterfunc)set_iter,
     .tp_methods = set_methods,
     .tp_init = set_init,
-    .tp_weaklistoffset = offsetof(IdentitySetObject, base) + offsetof(PySetObject, weakreflist),
+    .tp_weaklistoffset = offsetof(PySetObject, weakreflist),
     .tp_new = set_new,
 };
 
