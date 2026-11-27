@@ -13,7 +13,7 @@ class BuildExt(build_ext):
 setup(
     cmdclass={'build_ext': BuildExt},
     ext_modules=[
-        Extension('collex._ordered', ['src/collex/_ordered.c']),
+        Extension('collex._ordered', ['src/collex/ordered.c']),
         Extension(
             'collex._identity._collections',
             [
@@ -23,6 +23,6 @@ setup(
             ],
             depends=['src/collex/_identity/table.h'],
         ),
-        Extension('collex._proxy', ['src/collex/_proxy.c']),
+        Extension('collex._proxy', ['src/collex/proxy.c']),
     ],
 )
