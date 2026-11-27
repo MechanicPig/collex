@@ -13,8 +13,8 @@ def test_identity_set_keeps_equal_unhashable_objects_separate() -> None:
     assert isinstance(values, MutableSet)
     assert len(values) == 2
     assert first in values and second in values and missing not in values
-    assert next(iter(values)) is first
-    assert next(reversed(values)) is second
+    assert set(map(id, values)) == {id(first), id(second)}
+    assert not hasattr(values, '__reversed__')
     assert IdentitySet([first]) != IdentitySet([second])
     assert values == IdentitySet([second, first])
     assert repr(values) == 'IdentitySet([[1], [1]])'
@@ -37,12 +37,12 @@ def test_identity_set_does_not_call_hash_or_equality() -> None:
     assert left.isdisjoint([Item()])
 
 
-def test_identity_set_mutations_preserve_insertion_order() -> None:
+def test_identity_set_mutations_and_iterator_invalidation() -> None:
     first, second, third, missing = [0], [0], [0], [0]
     values = IdentitySet([first, second])
     iterator = iter(values)
     values.add(first)
-    assert next(iterator) is first
+    assert next(iterator) in IdentitySet([first, second])
     values.add(third)
     with pytest.raises(RuntimeError, match='changed during iteration'):
         next(iterator)
@@ -53,22 +53,25 @@ def test_identity_set_mutations_preserve_insertion_order() -> None:
     assert error.value.args[0] is missing
     values.remove(first)
     values.update([first], [second])
-    assert list(map(id, values)) == list(map(id, (second, third, first)))
-    assert values.pop() is first
+    expected = {id(first), id(second), id(third)}
+    assert set(map(id, values)) == expected
+    popped = values.pop()
+    assert id(popped) in expected
+    assert set(map(id, values)) == expected - {id(popped)}
     values.clear()
     with pytest.raises(KeyError):
         values.pop()
 
 
-def test_identity_set_operators_preserve_left_to_right_order() -> None:
+def test_identity_set_operators_match_identities() -> None:
     a, b, c, d = [1], [1], [1], [1]
     left = IdentitySet([a, b, c])
     right = IdentitySet([c, b, d])
 
-    assert list(map(id, left | right)) == list(map(id, (a, b, c, d)))
-    assert list(map(id, left & right)) == list(map(id, (b, c)))
-    assert list(map(id, left - right)) == [id(a)]
-    assert list(map(id, left ^ right)) == [id(a), id(d)]
+    assert left | right == IdentitySet([a, b, c, d])
+    assert left & right == IdentitySet([b, c])
+    assert left - right == IdentitySet([a])
+    assert left ^ right == IdentitySet([a, d])
     assert (left & right) < left
     assert left >= IdentitySet([b])
     assert not left.isdisjoint(iter([d, c]))
@@ -86,9 +89,9 @@ def test_identity_set_named_operations_accept_iterables() -> None:
 
     values.intersection_update([b, c])
     values.symmetric_difference_update([c, d])
-    assert list(map(id, values)) == list(map(id, (b, d)))
+    assert values == IdentitySet([b, d])
     values.difference_update([d])
-    assert list(values) == [b]
+    assert next(iter(values)) is b and len(values) == 1
 
 
 def test_identity_set_inplace_operators_return_the_receiver() -> None:
@@ -135,4 +138,20 @@ def test_identity_set_subset_and_intersection_stop_after_matching_all() -> None:
         raise AssertionError('all members have already matched')
 
     assert values.issubset(keys())
-    assert list(values.intersection(keys())) == [a, b]
+    assert values.intersection(keys()) == values
+
+
+def test_identity_set_keeps_members_across_growth_and_deleted_slots() -> None:
+    keys = [[0] for _ in range(512)]
+    values = IdentitySet(keys[:256])
+    for key in keys[:256:2]:
+        values.remove(key)
+    values.update(keys[256:])
+    expected = {id(key) for key in keys[1:256:2] + keys[256:]}
+    assert set(map(id, values)) == expected
+
+    while values:
+        expected.remove(id(values.pop()))
+    assert not expected
+    values.update(keys)
+    assert set(map(id, values)) == set(map(id, keys))

@@ -45,4 +45,4 @@ def test_type_inference() -> None:
     assert_type(members.pop(), list[int])
     assert_type(members | {1}, IdentitySet[list[int] | int])
     assert_type(members.intersection([key]), IdentitySet[list[int]])
-    assert_type(reversed(members), Iterator[list[int]])
+    assert_type(iter(members), Iterator[list[int]])

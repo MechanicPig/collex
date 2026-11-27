@@ -18,15 +18,6 @@ typedef struct {
     size_t version;
 } IdentityTableObject;
 
-void identity_table_dealloc(IdentityTableObject *);
-int identity_table_clear(IdentityTableObject *);
-int identity_table_traverse(IdentityTableObject *, visitproc, void *);
-int identity_table_contains(PyObject *, PyObject *);
-int identity_table_add(IdentityTableObject *, PyObject *);
-int identity_table_discard(IdentityTableObject *, PyObject *);
-PyObject *identity_table_pop_key(IdentityTableObject *);
-int identity_table_copy(IdentityTableObject *, IdentityTableObject *);
-PyObject *identity_table_sizeof(PyObject *, PyObject *);
 int identity_set_ready(PyObject *, PyObject *);
 
 PyObject *identity_value_ref(IdentityTableObject *, PyObject *);

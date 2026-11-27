@@ -10,14 +10,17 @@ Containers for CPython 3.15 and newer.
 
 `IdentityDict` uses a compact insertion-ordered hash table. Probing compares
 object pointers directly. The table owns references to both keys and values,
-and its views iterate the entries in place. `IdentitySet` shares the table
-implementation. It preserves insertion order and `pop()` removes the newest
-remaining entry. Set operators take set-like operands. The named set operations
-accept any iterable, with membership matched by identity. Set equality is
-defined between identity sets.
+and its views iterate the entries in place.
 
-A new entry normally goes at the end. Use `insert_before(anchor, key, value)` or
-`insert_after(anchor, key, value)` to choose its position. These methods require
+`IdentitySet` stores object pointers directly in an open-addressed set table.
+Iteration order is unspecified, and `pop()` removes an arbitrary member.
+Set operators take set-like operands. The named set operations accept any
+iterable, with membership matched by identity. Set equality is defined
+between identity sets.
+
+A new `OrderedDict` entry normally goes at the end. Use
+`insert_before(anchor, key, value)` or `insert_after(anchor, key, value)` to choose
+its position. These methods require
 an existing anchor and a new key. Use `move_before(key, anchor)`,
 `move_after(key, anchor)`, or `move_to_end(key, last=False)` to reposition an
 existing entry. The vendored implementation is based on CPython 3.15.2's

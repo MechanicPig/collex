@@ -104,7 +104,7 @@ resize_table(IdentityTableObject *self)
     return 0;
 }
 
-int
+static int
 identity_table_traverse(IdentityTableObject *self, visitproc visit, void *arg)
 {
     for (Py_ssize_t i = 0; i < self->nentries; ++i) {
@@ -114,7 +114,7 @@ identity_table_traverse(IdentityTableObject *self, visitproc visit, void *arg)
     return 0;
 }
 
-int
+static int
 identity_table_clear(IdentityTableObject *self)
 {
     Py_ssize_t *indices = self->indices;
@@ -138,7 +138,7 @@ identity_table_clear(IdentityTableObject *self)
     return 0;
 }
 
-void
+static void
 identity_table_dealloc(IdentityTableObject *self)
 {
     PyObject_GC_UnTrack(self);
@@ -205,7 +205,7 @@ pop_at(IdentityTableObject *self, Py_ssize_t slot)
     return old.value;
 }
 
-int
+static int
 identity_table_discard(IdentityTableObject *self, PyObject *key)
 {
     if (self->used != 0) {
@@ -226,18 +226,6 @@ identity_remove(IdentityTableObject *self, PyObject *key)
     }
     identity_key_error(key);
     return -1;
-}
-
-PyObject *
-identity_table_pop_key(IdentityTableObject *self)
-{
-    if (self->used == 0) {
-        PyErr_SetString(PyExc_KeyError, "pop from an empty IdentitySet");
-        return NULL;
-    }
-    PyObject *key = Py_NewRef(self->entries[self->nentries - 1].key);
-    Py_DECREF(pop_at(self, find_slot(self, key)));
-    return key;
 }
 
 static int
@@ -271,25 +259,19 @@ identity_ass_subscript(PyObject *op, PyObject *key, PyObject *value)
     return 0;
 }
 
-int
-identity_table_add(IdentityTableObject *self, PyObject *key)
-{
-    return identity_ass_subscript((PyObject *)self, key, Py_None);
-}
-
 static Py_ssize_t
 identity_length(PyObject *op)
 {
     return ((IdentityTableObject *)op)->used;
 }
 
-int
+static int
 identity_table_contains(PyObject *op, PyObject *key)
 {
     return lookup_entry((IdentityTableObject *)op, key) != NULL;
 }
 
-int
+static int
 identity_table_copy(IdentityTableObject *dest, IdentityTableObject *src)
 {
     if (src->used == 0) {
@@ -783,7 +765,7 @@ identity_ior(PyObject *self, PyObject *other)
     return Py_NewRef(self);
 }
 
-PyObject *
+static PyObject *
 identity_table_sizeof(PyObject *op, PyObject *ignored)
 {
     IdentityTableObject *self = (IdentityTableObject *)op;
