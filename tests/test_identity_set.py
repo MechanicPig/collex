@@ -285,3 +285,42 @@ def test_identity_set_reduce_uses_a_member_list_for_ordinary_sets() -> None:
     assert len(args) == 1 and isinstance(args[0], list)
     assert set(args[0]) == {1, 2}
     assert state is None
+
+
+def test_identity_set_native_bulk_operations_handle_deleted_slots_and_asymmetric_sizes() -> None:
+    keys = [object() for _ in range(512)]
+    left = IdentitySet(keys[:64])
+    right = IdentitySet(keys[32:])
+    right.remove(keys[63])
+
+    left.update(right)
+    assert left == IdentitySet(keys)
+    left = IdentitySet(keys[:48])
+    right.difference_update(keys[:32])
+    left.difference_update(right)
+    assert left == IdentitySet(keys[:32])
+    assert left.isdisjoint(right)
+    assert right.isdisjoint(left)
+
+
+def test_identity_set_difference_keeps_finalizer_changes_from_an_iterable() -> None:
+    values: IdentitySet[object] = IdentitySet()
+    replacement = object()
+
+    class Member:
+        def __del__(self) -> None:
+            values.add(replacement)
+
+    member = Member()
+    values.add(member)
+    reference = ref(member)
+    del member
+
+    def removed() -> Iterator[object]:
+        item = reference()
+        assert item is not None
+        yield item
+
+    values.difference_update(removed())
+    assert reference() is None
+    assert values == IdentitySet([replacement])

@@ -105,10 +105,9 @@ rebuild_table(PySetObject *base, size_t minimum)
 }
 
 static int
-set_table_add(IdentitySetObject *self, PyObject *key)
+set_table_add_hashed(IdentitySetObject *self, PyObject *key, Py_hash_t hash)
 {
     PySetObject *base = self;
-    Py_hash_t hash = Py_HashPointer(key);
     setentry *slot = find_slot(base->table, (size_t)base->mask, key, hash, 1);
     if (slot->key == key) {
         return 0;
@@ -131,24 +130,47 @@ set_table_add(IdentitySetObject *self, PyObject *key)
 }
 
 static int
+set_table_add(IdentitySetObject *self, PyObject *key)
+{
+    return set_table_add_hashed(self, key, Py_HashPointer(key));
+}
+
+static int
+set_table_contains_hashed(IdentitySetObject *self, PyObject *key, Py_hash_t hash)
+{
+    return find_slot(self->table, (size_t)self->mask, key, hash, 0)->key == key;
+}
+
+static int
 set_table_contains(PyObject *op, PyObject *key)
 {
-    PySetObject *base = ((IdentitySetObject *)op);
-    return find_slot(base->table, (size_t)base->mask, key, Py_HashPointer(key), 0)->key == key;
+    return set_table_contains_hashed((IdentitySetObject *)op, key, Py_HashPointer(key));
+}
+
+static void
+set_discard_slot(IdentitySetObject *self, setentry *slot)
+{
+    PyObject *key = slot->key;
+    *slot = (setentry){&deleted_key, -1};
+    --self->used;
+    Py_DECREF(key);
+}
+
+static int
+set_table_discard_hashed(IdentitySetObject *self, PyObject *key, Py_hash_t hash)
+{
+    setentry *slot = find_slot(self->table, (size_t)self->mask, key, hash, 0);
+    if (slot->key != key) {
+        return 0;
+    }
+    set_discard_slot(self, slot);
+    return 1;
 }
 
 static int
 set_table_discard(IdentitySetObject *self, PyObject *key)
 {
-    PySetObject *base = self;
-    setentry *slot = find_slot(base->table, (size_t)base->mask, key, Py_HashPointer(key), 0);
-    if (slot->key != key) {
-        return 0;
-    }
-    *slot = (setentry){&deleted_key, -1};
-    --base->used;
-    Py_DECREF(key);
-    return 1;
+    return set_table_discard_hashed(self, key, Py_HashPointer(key));
 }
 
 static int
@@ -184,17 +206,36 @@ set_table_pop(IdentitySetObject *self)
     return key;
 }
 
+/* Both tables are owned by IdentitySet operands. Probing and retaining keys
+   here cannot invoke Python, so no iterator or temporary key reference is needed. */
 static int
-set_table_copy(IdentitySetObject *dest, IdentitySetObject *source)
+set_table_merge(IdentitySetObject *dest, IdentitySetObject *source)
 {
-    PySetObject *base = source;
-    if (base->used >= PySet_MINSIZE / 2 &&
-        rebuild_table(dest, (size_t)base->used * 2) < 0) {
-        return -1;
+    if (dest == source || source->used == 0) {
+        return 0;
     }
-    for (Py_ssize_t i = 0; i <= base->mask; ++i) {
-        setentry *entry = &base->table[i];
-        if (slot_is_active(entry) && set_table_add(dest, entry->key) < 0) {
+    size_t fill = (size_t)dest->fill + (size_t)source->used;
+    if (fill * 5 >= (size_t)dest->mask * 3) {
+        size_t used = (size_t)dest->used + (size_t)source->used;
+        if (rebuild_table(dest, used * 2) < 0) {
+            return -1;
+        }
+    }
+    if (dest->fill == 0 && dest->mask == source->mask && source->fill == source->used) {
+        for (Py_ssize_t i = 0; i <= source->mask; ++i) {
+            setentry entry = source->table[i];
+            if (entry.key != NULL) {
+                Py_INCREF(entry.key);
+                dest->table[i] = entry;
+            }
+        }
+        dest->fill = source->fill;
+        dest->used = source->used;
+        return 0;
+    }
+    for (Py_ssize_t i = 0; i <= source->mask; ++i) {
+        setentry *entry = &source->table[i];
+        if (slot_is_active(entry) && set_table_add_hashed(dest, entry->key, entry->hash) < 0) {
             return -1;
         }
     }
@@ -314,8 +355,8 @@ set_update_from(IdentitySetObject *self, PyObject *source)
     if (source == (PyObject *)self) {
         return 0;
     }
-    if (is_identity_set(source) && self->fill == 0) {
-        return set_table_copy(self, (IdentitySetObject *)source);
+    if (is_identity_set(source)) {
+        return set_table_merge(self, (IdentitySetObject *)source);
     }
     PyObject *iterator = set_operand_iter(source);
     if (iterator == NULL) {
@@ -354,7 +395,7 @@ static PyObject *
 set_copy(IdentitySetObject *self, PyObject *ignored)
 {
     IdentitySetObject *result = set_new_empty();
-    if (result != NULL && set_table_copy(result, self) < 0) {
+    if (result != NULL && set_table_merge(result, self) < 0) {
         Py_CLEAR(result);
     }
     return (PyObject *)result;
@@ -438,8 +479,8 @@ add_matching(IdentitySetObject *result, IdentitySetObject *source,
         setentry *entry = &base->table[i];
         PyObject *key = entry->key;
         if (slot_is_active(entry) &&
-            set_table_contains((PyObject *)other, key) == include_matches &&
-            set_table_add(result, key) < 0) {
+            set_table_contains_hashed(other, key, entry->hash) == include_matches &&
+            set_table_add_hashed(result, key, entry->hash) < 0) {
             return -1;
         }
     }
@@ -452,7 +493,7 @@ set_combine(IdentitySetObject *left, IdentitySetObject *right,
 {
     if (operation == SET_UNION) {
         IdentitySetObject *result = (IdentitySetObject *)set_copy(left, NULL);
-        if (result != NULL && add_matching(result, right, left, 0) < 0) {
+        if (result != NULL && set_table_merge(result, right) < 0) {
             Py_CLEAR(result);
         }
         return result;
@@ -536,19 +577,43 @@ discard_from_iterable(IdentitySetObject *self, PyObject *other)
     if ((PyObject *)self == other) {
         return set_table_clear(self);
     }
-    PyObject *iterator = set_operand_iter(other);
-    if (iterator == NULL) {
-        return -1;
+    if (is_identity_set(other)) {
+        IdentitySetObject *right = (IdentitySetObject *)other;
+        /* A removed key remains owned by right. Its decref cannot reenter
+           Python while either table is being scanned. */
+        if ((right->used >> 3) > self->used) {
+            for (Py_ssize_t i = 0; i <= self->mask; ++i) {
+                setentry *entry = &self->table[i];
+                if (slot_is_active(entry) &&
+                    set_table_contains_hashed(right, entry->key, entry->hash)) {
+                    set_discard_slot(self, entry);
+                }
+            }
+        }
+        else {
+            for (Py_ssize_t i = 0; i <= right->mask; ++i) {
+                setentry *entry = &right->table[i];
+                if (slot_is_active(entry)) {
+                    set_table_discard_hashed(self, entry->key, entry->hash);
+                }
+            }
+        }
     }
-    PyObject *key;
-    int status;
-    while ((status = PyIter_NextItem(iterator, &key)) > 0) {
-        set_table_discard(self, key);
-        Py_DECREF(key);
-    }
-    Py_DECREF(iterator);
-    if (status < 0) {
-        return -1;
+    else {
+        PyObject *iterator = set_operand_iter(other);
+        if (iterator == NULL) {
+            return -1;
+        }
+        PyObject *key;
+        int status;
+        while ((status = PyIter_NextItem(iterator, &key)) > 0) {
+            set_table_discard(self, key);
+            Py_DECREF(key);
+        }
+        Py_DECREF(iterator);
+        if (status < 0) {
+            return -1;
+        }
     }
     if (self->fill - self->used > self->mask / 4) {
         size_t multiplier = self->used > 50000 ? 2 : 4;
@@ -579,7 +644,7 @@ is_subset(IdentitySetObject *left, IdentitySetObject *right)
     for (Py_ssize_t i = 0; i <= base->mask; ++i) {
         setentry *entry = &base->table[i];
         PyObject *key = entry->key;
-        if (slot_is_active(entry) && !set_table_contains((PyObject *)right, key)) {
+        if (slot_is_active(entry) && !set_table_contains_hashed(right, key, entry->hash)) {
             return 0;
         }
     }
@@ -658,10 +723,9 @@ set_symmetric_difference_update(IdentitySetObject *self, PyObject *other)
         if (!slot_is_active(entry)) {
             continue;
         }
-        PyObject *key = Py_NewRef(entry->key);
-        int status = set_table_discard(self, key) ? 0 : set_table_add(self, key);
-        Py_DECREF(key);
-        if (status < 0) {
+        /* right owns the key even when removing it from self. */
+        if (!set_table_discard_hashed(self, entry->key, entry->hash) &&
+            set_table_add_hashed(self, entry->key, entry->hash) < 0) {
             Py_DECREF(right);
             return NULL;
         }
@@ -721,8 +785,24 @@ set_isdisjoint(IdentitySetObject *self, PyObject *other)
     if ((PyObject *)self == other) {
         return PyBool_FromLong(self->used == 0);
     }
-    return test_membership(self, other, 0,
-                           Py_IS_TYPE(other, &IdentitySetType) || PyAnySet_CheckExact(other));
+    if (Py_IS_TYPE(other, &IdentitySetType)) {
+        IdentitySetObject *left = self;
+        IdentitySetObject *right = (IdentitySetObject *)other;
+        if (left->used > right->used) {
+            IdentitySetObject *swap = left;
+            left = right;
+            right = swap;
+        }
+        for (Py_ssize_t i = 0; i <= left->mask; ++i) {
+            setentry *entry = &left->table[i];
+            if (slot_is_active(entry) &&
+                set_table_contains_hashed(right, entry->key, entry->hash)) {
+                Py_RETURN_FALSE;
+            }
+        }
+        Py_RETURN_TRUE;
+    }
+    return test_membership(self, other, 0, PyAnySet_CheckExact(other));
 }
 
 static PyObject *
