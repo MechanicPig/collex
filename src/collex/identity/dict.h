@@ -10,12 +10,7 @@ typedef struct {
     PyObject *me_value;
 } IdentityEntry;
 
-/* Only combined general-key tables are used by IdentityDict. */
-typedef struct {
-    PyObject *me_key;
-    PyObject *me_value;
-} IdentityUnicodeEntry;
-
+/* IdentityDict uses only combined general-key tables. */
 typedef struct {
     Py_ssize_t dk_refcnt;
     uint8_t dk_log2_size;
