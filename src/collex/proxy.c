@@ -165,81 +165,19 @@ sequenceproxy_item(ProxyObject *proxy, Py_ssize_t index)
 static PyObject *
 sequenceproxy_count(ProxyObject *proxy, PyObject *value)
 {
-    PyObject *method;
-    int found = PyObject_GetOptionalAttrString(proxy->wrapped, "count", &method);
-    if (found < 0) {
-        return NULL;
-    }
-    if (found) {
-        PyObject *result = PyObject_CallOneArg(method, value);
-        Py_DECREF(method);
-        return result;
-    }
-    Py_ssize_t result = PySequence_Count(proxy->wrapped, value);
-    return result < 0 ? NULL : PyLong_FromSsize_t(result);
+    return PyObject_CallMethod(proxy->wrapped, "count", "(O)", value);
 }
 
 static PyObject *
 sequenceproxy_index(ProxyObject *proxy, PyObject *args)
 {
-    PyObject *value, *start_arg = NULL, *stop_arg = NULL;
-    if (!PyArg_UnpackTuple(args, "index", 1, 3, &value, &start_arg, &stop_arg)) {
+    PyObject *method = PyObject_GetAttrString(proxy->wrapped, "index");
+    if (method == NULL) {
         return NULL;
     }
-    PyObject *method;
-    int found = PyObject_GetOptionalAttrString(proxy->wrapped, "index", &method);
-    if (found < 0) {
-        return NULL;
-    }
-    if (found) {
-        PyObject *result = PyObject_CallObject(method, args);
-        Py_DECREF(method);
-        return result;
-    }
-
-    Py_ssize_t start = start_arg == NULL ? 0 : PyNumber_AsSsize_t(start_arg, NULL);
-    if (start == -1 && PyErr_Occurred()) {
-        return NULL;
-    }
-    Py_ssize_t stop = stop_arg == NULL ? PY_SSIZE_T_MAX : PyNumber_AsSsize_t(stop_arg, NULL);
-    if (stop == -1 && PyErr_Occurred()) {
-        return NULL;
-    }
-    if (start < 0 || stop < 0) {
-        Py_ssize_t length = PyObject_Length(proxy->wrapped);
-        if (length < 0) {
-            return NULL;
-        }
-        if (start < 0) {
-            start += length;
-            if (start < 0) {
-                start = 0;
-            }
-        }
-        if (stop < 0) {
-            stop += length;
-        }
-    }
-    for (Py_ssize_t i = start; i < stop; ++i) {
-        PyObject *item = PySequence_GetItem(proxy->wrapped, i);
-        if (item == NULL) {
-            if (PyErr_ExceptionMatches(PyExc_IndexError)) {
-                PyErr_Clear();
-                break;
-            }
-            return NULL;
-        }
-        int equal = PyObject_RichCompareBool(item, value, Py_EQ);
-        Py_DECREF(item);
-        if (equal < 0) {
-            return NULL;
-        }
-        if (equal) {
-            return PyLong_FromSsize_t(i);
-        }
-    }
-    PyErr_SetString(PyExc_ValueError, "value is not in sequence");
-    return NULL;
+    PyObject *result = PyObject_CallObject(method, args);
+    Py_DECREF(method);
+    return result;
 }
 
 static PyObject *

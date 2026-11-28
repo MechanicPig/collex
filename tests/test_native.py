@@ -265,7 +265,10 @@ def test_sequence_proxy_delegates_sequence_specific_search() -> None:
     sequence = SequenceProxy('Straße Straße')
     assert sequence.count('Straße') == 2
     assert sequence.index('Straße', 1) == 7
+    assert SequenceProxy([(1, 2)]).count((1, 2)) == 1
 
+
+def test_sequence_proxy_propagates_missing_search_methods() -> None:
     class Indexed:
         def __getitem__(self, index: int, /) -> int:
             return (2, 3, 4)[index]
@@ -274,8 +277,10 @@ def test_sequence_proxy_delegates_sequence_specific_search() -> None:
             return 3
 
     indexed = SequenceProxy(cast(Sequence[int], Indexed()))
-    assert indexed.index(3, 0, 2) == 1
-    assert indexed.count(2) == 1
+    with pytest.raises(AttributeError, match='index'):
+        indexed.index(3, 0, 2)
+    with pytest.raises(AttributeError, match='count'):
+        indexed.count(2)
 
 
 def test_identity_dictionary_views_follow_dict_protocol() -> None:
