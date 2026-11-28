@@ -1,5 +1,4 @@
 from collections.abc import (
-    Callable,
     ItemsView,
     Iterable,
     Iterator,
@@ -12,9 +11,7 @@ from collections.abc import (
 from itertools import repeat
 from reprlib import recursive_repr
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Protocol, Self, cast, overload
-
-from ._ordered import OrderedDict  # pyright: ignore[reportMissingModuleSource]
+from typing import TYPE_CHECKING, Protocol, Self, cast, overload
 
 if TYPE_CHECKING:
     from _typeshed import SupportsKeysAndGetItem
@@ -25,169 +22,6 @@ _MISSING = sentinel('_MISSING')
 
 type _Item[T] = tuple[str, T]
 type _UpdateSource[T] = SupportsKeysAndGetItem[str, T] | Iterable[_Item[T]]
-
-
-class KeyedDict[KT, VT](Mapping[KT, VT]):
-    """Ordered mapping whose keys are derived from values by a fixed instance rule.
-
-    Adding overwrites an existing value without changing its position.
-    Values must retain the same derived key while stored.
-    """
-
-    @overload
-    def __init__(self, values: KeyedDict[Any, VT], *, key: Callable[[VT], KT]) -> None: ...
-
-    @overload
-    def __init__(self, values: Iterable[VT] = (), *, key: Callable[[VT], KT]) -> None: ...
-
-    def __init__(
-        self, values: Iterable[VT] | KeyedDict[Any, VT] = (), *, key: Callable[[VT], KT]
-    ) -> None:
-        self._key = key
-        self._data = self._new_data()
-        self.update(values)
-
-    def _new_data(self) -> dict[KT, VT] | OrderedDict[KT, VT]:
-        return {}
-
-    @property
-    def key(self) -> Callable[[VT], KT]:
-        return self._key
-
-    def __len__(self) -> int:
-        return len(self._data)
-
-    def __contains__(self, key: object, /) -> bool:
-        return key in self._data
-
-    def __iter__(self) -> Iterator[KT]:
-        return iter(self._data)
-
-    def __reversed__(self) -> Iterator[KT]:
-        return reversed(self._data)
-
-    def keys(self) -> KeysView[KT]:
-        return self._data.keys()
-
-    def values(self) -> ValuesView[VT]:
-        return self._data.values()
-
-    def items(self) -> ItemsView[KT, VT]:
-        return self._data.items()
-
-    def __getitem__(self, key: KT, /) -> VT:
-        return self._data[key]
-
-    @overload
-    def get(self, key: KT, /) -> VT | None: ...
-
-    @overload
-    def get(self, key: KT, /, default: VT) -> VT: ...
-
-    @overload
-    def get[T](self, key: KT, /, default: T) -> VT | T: ...
-
-    def get[T](self, key: KT, /, default: T = None) -> VT | T:
-        return self._data.get(key, default)
-
-    def __eq__(self, other: object, /) -> bool:
-        if isinstance(other, KeyedDict):
-            # Compare native storage without allocating temporary mappings.
-            return self._data == other._data
-        if isinstance(other, dict):
-            return self._data == other
-        if isinstance(other, Mapping):
-            return self._data == dict(other.items())
-        return NotImplemented
-
-    def __delitem__(self, key: KT, /) -> None:
-        del self._data[key]
-
-    def add(self, value: VT, /) -> None:
-        self._data[self._key(value)] = value
-
-    def adddefault(self, value: VT, /) -> VT:
-        return self._data.setdefault(self._key(value), value)
-
-    def update(self, other: Iterable[VT] | KeyedDict[Any, VT]) -> None:
-        if other is self:
-            return
-        if isinstance(other, KeyedDict):
-            # Mapping also satisfies Iterable (of keys); treat maps as value inputs.
-            mapped = cast(KeyedDict[Any, VT], other)
-            if not mapped:
-                return
-            # Bulk copying must not bypass a subclass's public insertion constraints.
-            if mapped.key is self._key and type(self).add is KeyedDict.add:
-                # An identical projection lets both storage types reuse existing keys.
-                compatible = cast(KeyedDict[KT, VT], mapped)
-                self._data.update(compatible._data)  # noqa: SLF001
-                return
-            values = mapped.values()
-        else:
-            values = other
-        for value in values:
-            self.add(value)
-
-    def replace(self, value: VT, /) -> None:
-        key = self._key(value)
-        if key not in self._data:
-            raise KeyError(key)
-        self._data[key] = value
-
-    @overload
-    def pop(self, key: KT, /) -> VT: ...
-
-    @overload
-    def pop[T](self, key: KT, /, default: T) -> VT | T: ...
-
-    def pop[T](self, key: KT, /, default: T | _MISSING = _MISSING) -> VT | T:
-        if default is _MISSING:
-            return self._data.pop(key)
-        return self._data.pop(key, default)
-
-    def popitem(self) -> tuple[KT, VT]:
-        return self._data.popitem()
-
-    def clear(self) -> None:
-        self._data.clear()
-
-    def copy(self) -> Self:
-        return self.__copy__()
-
-    def __copy__(self) -> Self:
-        return type(self)(self, key=self._key)
-
-    @recursive_repr()
-    def __repr__(self) -> str:
-        return f'{type(self).__name__}({list(self._data.values())!r}, key={self._key!r})'
-
-
-class KeyedOrderedDict[KT, VT](KeyedDict[KT, VT]):
-    """Derived-key mapping with order-sensitive equality against ordered mappings."""
-
-    _data: OrderedDict[KT, VT]
-
-    def _new_data(self) -> OrderedDict[KT, VT]:
-        return OrderedDict()
-
-    def popitem(self, last: bool = True) -> tuple[KT, VT]:
-        return self._data.popitem(last)
-
-    def move_to_end(self, key: KT, /, last: bool = True) -> None:
-        self._data.move_to_end(key, last)
-
-    def insert_before(self, anchor: KT, value: VT, /) -> None:
-        self._data.insert_before(anchor, self.key(value), value)
-
-    def insert_after(self, anchor: KT, value: VT, /) -> None:
-        self._data.insert_after(anchor, self.key(value), value)
-
-    def move_before(self, key: KT, anchor: KT, /) -> None:
-        self._data.move_before(key, anchor)
-
-    def move_after(self, key: KT, anchor: KT, /) -> None:
-        self._data.move_after(key, anchor)
 
 
 class _CaseFoldable[T](Protocol):
