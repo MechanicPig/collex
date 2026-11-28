@@ -253,27 +253,26 @@ class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
 
 
 class _CaseFoldMapping[VT](Mapping[str, VT]):
-    if TYPE_CHECKING:
-
-        @property
-        def _data(self) -> dict[str, VT] | frozendict[str, VT]: ...
+    @property
+    @abstractmethod
+    def _storage(self) -> dict[str, VT] | frozendict[str, VT]: ...
 
     def __getitem__(self, key: str, /) -> VT:
         try:
             key = key.casefold()
         except AttributeError, TypeError:
             raise KeyError(key) from None
-        return self._data[key]
+        return self._storage[key]
 
     def __eq__(self, other: object, /) -> bool:
         if type(self) is not CaseFoldDict and type(self) is not FrozenCaseFoldDict:
             return super().__eq__(other)
         if type(other) is CaseFoldDict or type(other) is FrozenCaseFoldDict:
-            return self._data == other._data  # noqa: SLF001
+            return self._storage == other._storage  # noqa: SLF001
         if type(other) is dict or type(other) is frozendict:
-            return self._data == other
+            return self._storage == other
         if isinstance(other, Mapping):
-            return self._data == dict(other.items())
+            return self._storage == dict(other.items())
         return NotImplemented
 
     def __contains__(self, key: object, /) -> bool:
@@ -283,7 +282,7 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
             key = cast(_CaseFoldable[object], key).casefold()
         except AttributeError, TypeError:
             return False
-        return key in self._data
+        return key in self._storage
 
     @overload
     def get(self, key: str, /) -> VT | None: ...
@@ -301,16 +300,16 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
             key = key.casefold()
         except AttributeError, TypeError:
             return default
-        return self._data.get(key, default)
+        return self._storage.get(key, default)
 
     def __iter__(self) -> Iterator[str]:
-        return iter(self._data)
+        return iter(self._storage)
 
     def __len__(self) -> int:
-        return len(self._data)
+        return len(self._storage)
 
     def __reversed__(self) -> Iterator[str]:
-        return reversed(self._data)
+        return reversed(self._storage)
 
     def keys(self) -> KeysView[str]:
         return _CaseFoldKeys(self)
@@ -319,7 +318,7 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
         return _CaseFoldItems(self)
 
     def values(self) -> ValuesView[VT]:
-        return self._data.values()
+        return self._storage.values()
 
 
 class CaseFoldDict[VT](_CaseFoldMapping[VT], MutableMapping[str, VT]):
@@ -328,6 +327,10 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT], MutableMapping[str, VT]):
     def __init__(self, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> None:
         self._data: dict[str, VT] = {}
         self.update(other, **kwargs)
+
+    @property
+    def _storage(self) -> dict[str, VT]:
+        return self._data
 
     def __setitem__(self, key: str, value: VT, /) -> None:
         try:
@@ -427,7 +430,11 @@ class FrozenCaseFoldDict[VT](_CaseFoldMapping[VT]):
     def __init__(self, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> None:
         normalized = CaseFoldDict(other, **kwargs)
         # Pyright 1.1.414 bundles a stale frozendict constructor stub.
-        self._data: frozendict[str, VT] = frozendict(normalized._data)  # noqa: SLF001  # pyright: ignore[reportCallIssue]
+        self._data = frozendict(normalized._data)  # noqa: SLF001  # pyright: ignore[reportCallIssue]
+
+    @property
+    def _storage(self) -> frozendict[str, VT]:
+        return self._data
 
     @recursive_repr()
     def __repr__(self) -> str:
