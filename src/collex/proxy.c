@@ -210,6 +210,12 @@ setproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 }
 
 static PyObject *
+setproxy_isdisjoint(ProxyObject *proxy, PyObject *other)
+{
+    return PyObject_CallMethod(proxy->wrapped, "isdisjoint", "(O)", other);
+}
+
+static PyObject *
 setproxy_operand(PyObject *object)
 {
     return Py_IS_TYPE(object, &SetProxyType) ? ((ProxyObject *)object)->wrapped : object;
@@ -257,6 +263,7 @@ static PyMethodDef sequenceproxy_methods[] = {
 
 static PyMethodDef setproxy_methods[] = {
     {"__class_getitem__", Py_GenericAlias, METH_O | METH_CLASS, NULL},
+    {"isdisjoint", (PyCFunction)setproxy_isdisjoint, METH_O, NULL},
     {NULL},
 };
 

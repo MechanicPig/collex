@@ -1,4 +1,4 @@
-from collections.abc import Collection as _Collection, Sequence as _Sequence
+from collections.abc import Sequence as _Sequence, Set as _Set
 from types import MappingProxyType as _MappingProxyType
 
 from ._proxy import (  # pyright: ignore[reportMissingModuleSource]
@@ -9,4 +9,4 @@ from ._proxy import (  # pyright: ignore[reportMissingModuleSource]
 MappingProxy = _MappingProxyType
 
 _Sequence.register(SequenceProxy)  # pyright: ignore[reportAttributeAccessIssue]
-_Collection.register(SetProxy)  # pyright: ignore[reportAttributeAccessIssue]
+_Set.register(SetProxy)  # pyright: ignore[reportAttributeAccessIssue]

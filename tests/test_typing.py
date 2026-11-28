@@ -1,4 +1,4 @@
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Sequence, Set as AbstractSet
 from typing import assert_type
 
 from collex import (
@@ -38,7 +38,12 @@ def test_type_inference() -> None:
     proxy = SetProxy({1, 2})
     assert_type(proxy & {1, 3}, set[int] | frozenset[int] | IdentitySet[int])
     assert_type(proxy | {'first'}, set[int | str] | frozenset[int | str] | IdentitySet[int | str])
-    assert_type({'first'} | proxy, set[str | int] | frozenset[str | int] | IdentitySet[str | int])
+    assert_type({'first'} | proxy, set[str | int])
+
+    def accepts_abstract_set(values: AbstractSet[int]) -> bool:
+        return values.isdisjoint([3])
+
+    assert accepts_abstract_set(proxy)
 
     members = IdentitySet([key])
     assert_type(members.pop(), list[int])

@@ -1,7 +1,7 @@
 import gc
 import pickle
 import weakref
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from types import MappingProxyType
 from typing import cast
 
@@ -145,7 +145,7 @@ def test_set_proxy_supports_set_operations_in_both_directions() -> None:
     source = {1, 2}
     proxy = SetProxy(source)
     source.add(3)
-    assert isinstance(proxy, Collection)
+    assert isinstance(proxy, Set)
     assert len(proxy) == 3 and 3 in proxy
     assert proxy == {1, 2, 3}
     assert proxy & {2, 4} == {2, 4} & proxy == {2}
@@ -157,7 +157,8 @@ def test_set_proxy_supports_set_operations_in_both_directions() -> None:
     assert {1, 2, 3, 4} > proxy >= {1, 2, 3}
     assert not hasattr(proxy, 'union')
     assert not hasattr(proxy, 'intersection')
-    assert not hasattr(proxy, 'isdisjoint')
+    assert not proxy.isdisjoint([3, 4])
+    assert proxy.isdisjoint(SetProxy({4}))
     assert not hasattr(proxy, 'add')
 
     alias = proxy
@@ -175,6 +176,13 @@ def test_set_proxy_preserves_backing_operator_results() -> None:
     assert left ^ right == frozenset({1, 3})
     with pytest.raises(TypeError):
         _ = left | cast(frozenset[int], [2, 3])
+
+
+def test_set_proxy_preserves_backing_isdisjoint_semantics() -> None:
+    first, second = [1], [1]
+    proxy = SetProxy(IdentitySet([first]))
+    assert proxy.isdisjoint([second])
+    assert not proxy.isdisjoint([first])
 
 
 def test_proxy_ownership_is_visible_to_gc() -> None:
@@ -448,4 +456,4 @@ def test_proxy_module_exports_the_public_types() -> None:
     assert proxy.SequenceProxy is SequenceProxy
     assert proxy.SetProxy is SetProxy
     assert issubclass(proxy.SequenceProxy, Sequence)
-    assert issubclass(proxy.SetProxy, Collection)
+    assert issubclass(proxy.SetProxy, Set)
