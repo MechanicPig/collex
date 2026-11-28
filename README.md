@@ -33,10 +33,11 @@ existing entry. The vendored implementation is based on CPython 3.15.2's
 index to find linked-list nodes. Relative positioning takes expected constant
 time, with amortized constant-time insertion.
 
-`first_key()` and `last_key()` return the endpoints. `prev_key(key)` and
-`next_key(key)` return the adjacent key. They raise `KeyError` when the key or
-neighbor is missing. `swap(first, second)` exchanges the positions of two
-existing keys. These operations take expected constant time.
+`peek_before(anchor)` and `peek_after(anchor)` return the adjacent key. They
+raise `KeyError` when the anchor or neighbor is missing. `swap(first, second)`
+exchanges the positions of two existing keys. These operations take expected
+constant time. Use `next(iter(mapping))` and `next(reversed(mapping))` for the
+first and last keys.
 Use the ordered mapping's methods to mutate it. Explicit calls such as
 `dict.__setitem__(ordered, key, value)` bypass the linked-list index and are
 unsupported.

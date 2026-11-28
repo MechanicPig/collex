@@ -63,18 +63,13 @@ def test_ordered_dict_repr_follows_linked_order() -> None:
 
 def test_ordered_keys_neighbors_and_swap() -> None:
     mapping = OrderedDict(a=1, b=2, c=3, d=4)
-    assert mapping.first_key() == 'a' and mapping.last_key() == 'd'
-    assert mapping.prev_key('b') == 'a' and mapping.next_key('b') == 'c'
+    assert mapping.peek_before('b') == 'a' and mapping.peek_after('b') == 'c'
     with pytest.raises(KeyError):
-        mapping.prev_key('a')
+        mapping.peek_before('a')
     with pytest.raises(KeyError):
-        mapping.next_key('d')
+        mapping.peek_after('d')
     with pytest.raises(KeyError):
-        mapping.next_key('missing')
-    with pytest.raises(KeyError):
-        OrderedDict().first_key()
-    with pytest.raises(KeyError):
-        OrderedDict().last_key()
+        mapping.peek_after('missing')
 
     iterator = iter(mapping)
     mapping.swap('a', 'd')
@@ -90,8 +85,7 @@ def test_ordered_keys_neighbors_and_swap() -> None:
 
     keyed = KeyedOrderedDict([1, 2, 3], key=str)
     keyed.swap('1', '3')
-    assert keyed.first_key() == '3' and keyed.last_key() == '1'
-    assert keyed.prev_key('2') == '3' and keyed.next_key('2') == '1'
+    assert keyed.peek_before('2') == '3' and keyed.peek_after('2') == '1'
 
 
 def test_ordered_iteration_reuses_stored_hashes() -> None:

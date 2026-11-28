@@ -903,28 +903,6 @@ odict_move_after(PyObject *op, PyObject *args)
 }
 
 static PyObject *
-odict_end_key(_ODictNode *node)
-{
-    if (node == NULL) {
-        PyErr_SetString(PyExc_KeyError, "OrderedDict is empty");
-        return NULL;
-    }
-    return Py_NewRef(node->key);
-}
-
-static PyObject *
-odict_first_key(PyObject *op, PyObject *Py_UNUSED(ignored))
-{
-    return odict_end_key(_odict_FIRST(op));
-}
-
-static PyObject *
-odict_last_key(PyObject *op, PyObject *Py_UNUSED(ignored))
-{
-    return odict_end_key(_odict_LAST(op));
-}
-
-static PyObject *
 odict_neighbor_key(PyObject *op, PyObject *key, int previous)
 {
     _ODictNode *node = _odict_find_node(ODICT(op), key);
@@ -941,13 +919,13 @@ odict_neighbor_key(PyObject *op, PyObject *key, int previous)
 }
 
 static PyObject *
-odict_prev_key(PyObject *op, PyObject *key)
+odict_peek_before(PyObject *op, PyObject *key)
 {
     return odict_neighbor_key(op, key, 1);
 }
 
 static PyObject *
-odict_next_key(PyObject *op, PyObject *key)
+odict_peek_after(PyObject *op, PyObject *key)
 {
     return odict_neighbor_key(op, key, 0);
 }
@@ -1028,10 +1006,8 @@ static PyMethodDef odict_methods[] = {
     {"insert_after", odict_insert_after, METH_VARARGS, "Insert a new entry after anchor."},
     {"move_before", odict_move_before, METH_VARARGS, "Move an existing entry before anchor."},
     {"move_after", odict_move_after, METH_VARARGS, "Move an existing entry after anchor."},
-    {"first_key", odict_first_key, METH_NOARGS, "Return the first key."},
-    {"last_key", odict_last_key, METH_NOARGS, "Return the last key."},
-    {"prev_key", odict_prev_key, METH_O, "Return the key preceding an existing key."},
-    {"next_key", odict_next_key, METH_O, "Return the key following an existing key."},
+    {"peek_before", odict_peek_before, METH_O, "Return the key preceding an existing key."},
+    {"peek_after", odict_peek_after, METH_O, "Return the key following an existing key."},
     {"swap", odict_swap, METH_VARARGS, "Exchange the positions of two existing keys."},
     {NULL},
 };
