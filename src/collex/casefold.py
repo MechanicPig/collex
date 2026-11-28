@@ -183,27 +183,14 @@ class _CaseFoldSet[S: set[str] | frozenset[str]](_CaseFoldSetOperations[S]):
         return all(value in self for value in other)
 
 
-class _FrozenData:
-    __slots__ = ()
-
-    def __setattr__(self, name: str, value: object) -> None:
-        if name == '_data' and hasattr(self, '_data'):
-            raise AttributeError('_data is read-only')
-        super().__setattr__(name, value)
-
-    def __delattr__(self, name: str) -> None:
-        if name == '_data':
-            raise AttributeError('_data is read-only')
-        super().__delattr__(name)
-
-
-class FrozenCaseFoldSet(_FrozenData, _CaseFoldSet[frozenset[str]]):
+class FrozenCaseFoldSet(_CaseFoldSet[frozenset[str]]):
     """An immutable string set with Unicode case-folded membership checks."""
 
-    __slots__ = ('_data',)
-
     def __init__(self, values: Iterable[str] = (), /) -> None:
-        self._data = frozenset(_iter_folded(values))
+        data = frozenset(_iter_folded(values))
+        if hasattr(self, '_data'):
+            raise AttributeError('FrozenCaseFoldSet is already initialized')
+        self._data = data
 
     @property
     def casefolded(self) -> frozenset[str]:
@@ -470,8 +457,6 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT], MutableMapping[str, VT]):
 class FrozenCaseFoldDict[VT](_CaseFoldMapping[VT]):
     """An owned, read-only snapshot with Unicode case-folded key lookup."""
 
-    __slots__ = ('__data',)
-
     def __init__(self, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> None:
         if isinstance(other, FrozenCaseFoldDict) and not kwargs:
             data = other._data
@@ -480,12 +465,8 @@ class FrozenCaseFoldDict[VT](_CaseFoldMapping[VT]):
             # Pyright 1.1.414 bundles a stale frozendict constructor stub.
             data = frozendict(normalized._data)  # noqa: SLF001  # pyright: ignore[reportCallIssue]
         if hasattr(self, '_data'):
-            raise AttributeError('_data is read-only')
-        self.__data: frozendict[str, VT] = data
-
-    @property
-    def _data(self) -> frozendict[str, VT]:
-        return self.__data
+            raise AttributeError('FrozenCaseFoldDict is already initialized')
+        self._data: frozendict[str, VT] = data
 
     @property
     def casefolded(self) -> frozendict[str, VT]:
