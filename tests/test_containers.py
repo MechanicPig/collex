@@ -439,12 +439,23 @@ def test_case_fold_set_initialization_keeps_partial_results(
     assert members.casefolded == view == {'reset'}
 
 
-def test_case_fold_set_intersection_waits_to_iterate_later_operands() -> None:
+@pytest.mark.parametrize(
+    ('operation', 'expected'),
+    [
+        ('update', {'a', 'b', 'c'}),
+        ('intersection_update', {'a', 'b'}),
+        ('difference_update', {'b'}),
+    ],
+)
+def test_case_fold_set_updates_iterate_operands_in_order(
+    operation: str, expected: set[str]
+) -> None:
     started: list[str] = []
 
     def first() -> Iterator[str]:
         started.append('first')
         yield 'A'
+        yield 'C'
 
     class Broken:
         def __iter__(self) -> Iterator[str]:
@@ -453,10 +464,10 @@ def test_case_fold_set_intersection_waits_to_iterate_later_operands() -> None:
 
     members = CaseFoldSet(['a', 'b'])
     with pytest.raises(RuntimeError, match='broken operand'):
-        members.intersection_update(first(), Broken())
+        getattr(members, operation)(first(), Broken())
 
     assert started == ['first', 'second']
-    assert members.casefolded == {'a', 'b'}
+    assert members.casefolded == expected
 
 
 @pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])

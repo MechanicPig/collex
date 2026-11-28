@@ -258,15 +258,13 @@ class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
         return self._from_storage(self._data.copy())
 
     def update(self, *others: Iterable[str]) -> None:
-        for other in others:
-            self._data.update(_iter_folded(other))
+        self._data.update(*map(_iter_folded, others))
 
     def intersection_update(self, *others: Iterable[object]) -> None:
         self._data.intersection_update(*map(_iter_casefoldable, others))
 
     def difference_update(self, *others: Iterable[object]) -> None:
-        for other in others:
-            self._data.difference_update(_iter_casefoldable(other))
+        self._data.difference_update(*map(_iter_casefoldable, others))
 
     def symmetric_difference_update(self, other: Iterable[str], /) -> None:
         self._data.symmetric_difference_update(_iter_folded(other))
