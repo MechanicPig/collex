@@ -298,10 +298,12 @@ class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
         return f'{type(self).__name__}({values})'
 
 
-class _CaseFoldMapping[VT](Mapping[str, VT]):
-    _data: dict[str, VT] | frozendict[str, VT]
+class _CaseFoldMapping[VT, S: Mapping[str, object] = dict[str, VT] | frozendict[str, VT]](
+    Mapping[str, VT]
+):
+    _data: S
 
-    def __getitem__(self, key: str, /) -> VT:
+    def __getitem__(self: _CaseFoldMapping[VT], key: str, /) -> VT:
         try:
             folded = key.casefold()
         except AttributeError, TypeError:
@@ -317,15 +319,15 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
         return _contains_folded(self._data, key)
 
     @overload
-    def get(self, key: str, /) -> VT | None: ...
+    def get(self: _CaseFoldMapping[VT], key: str, /) -> VT | None: ...
 
     @overload
-    def get(self, key: str, /, default: VT) -> VT: ...
+    def get(self: _CaseFoldMapping[VT], key: str, /, default: VT) -> VT: ...
 
     @overload
-    def get[T](self, key: str, /, default: T) -> VT | T: ...
+    def get[T](self: _CaseFoldMapping[VT], key: str, /, default: T) -> VT | T: ...
 
-    def get[T](self, key: str, /, default: T = None) -> VT | T:
+    def get[T](self: _CaseFoldMapping[VT], key: str, /, default: T = None) -> VT | T:
         try:
             key = key.casefold()
         except AttributeError, TypeError:
@@ -338,23 +340,21 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
     def __len__(self) -> int:
         return len(self._data)
 
-    def __reversed__(self) -> Iterator[str]:
+    def __reversed__(self: _CaseFoldMapping[VT]) -> Iterator[str]:
         return reversed(self._data)
 
-    def keys(self) -> _CaseFoldKeys[VT]:
+    def keys(self: _CaseFoldMapping[VT]) -> _CaseFoldKeys[VT]:
         return _CaseFoldKeys(self)
 
-    def items(self) -> ItemsView[str, VT]:
+    def items(self: _CaseFoldMapping[VT]) -> ItemsView[str, VT]:
         return _CaseFoldItems(self)
 
-    def values(self) -> _CaseFoldValues[VT]:
+    def values(self: _CaseFoldMapping[VT]) -> _CaseFoldValues[VT]:
         return _CaseFoldValues(self)
 
 
-class CaseFoldDict[VT](_CaseFoldMapping[VT], MutableMapping[str, VT]):
+class CaseFoldDict[VT](_CaseFoldMapping[VT, dict[str, VT]], MutableMapping[str, VT]):
     """A mapping whose keys support Unicode case-folded lookups."""
-
-    _data: dict[str, VT]  # pyright: ignore[reportIncompatibleVariableOverride]
 
     def __new__(cls, *args: object, **kwargs: object) -> Self:
         self = super().__new__(cls)
@@ -457,10 +457,8 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT], MutableMapping[str, VT]):
         return f'{type(self).__name__}({self._data!r})'
 
 
-class FrozenCaseFoldDict[VT](_CaseFoldMapping[VT]):
+class FrozenCaseFoldDict[VT](_CaseFoldMapping[VT, frozendict[str, VT]]):
     """An owned, read-only snapshot with Unicode case-folded key lookup."""
-
-    _data: frozendict[str, VT]  # pyright: ignore[reportIncompatibleVariableOverride]
 
     def __new__(cls, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> Self:
         self = super().__new__(cls)

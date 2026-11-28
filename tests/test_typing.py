@@ -35,6 +35,8 @@ def test_type_inference() -> None:
     assert_type(identity.keys() | [1], IdentitySet[list[int] | int])
     assert_type(identity.keys() & [key], IdentitySet[list[int]])
     assert_type(CaseFoldDict({'first': 1}).items(), ItemsView[str, int])
+    assert_type(CaseFoldDict(first=1)['FIRST'], int)
+    assert_type(FrozenCaseFoldDict(first=1).get('FIRST', 'missing'), int | str)
     assert_type(CaseFoldDict(first=1).casefolded, MappingProxy[str, int])
     assert_type(FrozenCaseFoldDict(first=1).casefolded, frozendict[str, int])
     assert_type(CaseFoldSet(['first']).casefolded, SetProxy[str])
