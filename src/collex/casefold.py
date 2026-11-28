@@ -217,12 +217,13 @@ class FrozenCaseFoldSet(_CaseFoldSet[frozenset[str]]):
 class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
     """A mutable string set with Unicode case-folded membership checks."""
 
+    def __new__(cls, *args: object, **kwargs: object) -> Self:
+        self = super().__new__(cls)
+        self._data = set()
+        return self
+
     def __init__(self, values: Iterable[str] = (), /) -> None:
-        folded = _iter_folded(values)
-        if hasattr(self, '_data'):
-            self._data.__init__(folded)
-        else:
-            self._data = set(folded)
+        self._data.__init__(_iter_folded(values))
 
     @property
     def casefolded(self) -> SetProxy[str]:
@@ -233,7 +234,7 @@ class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
     def _from_storage(cls, storage: AbstractSet[str]) -> Self:
         if cls is not CaseFoldSet:
             return cls(storage)
-        result = cls.__new__(cls)
+        result = super().__new__(cls)
         result._data = storage if type(storage) is set else set(storage)
         return result
 

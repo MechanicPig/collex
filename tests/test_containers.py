@@ -398,12 +398,20 @@ def test_mutable_case_fold_set_updates_without_rebinding() -> None:
 
 
 @pytest.mark.parametrize('values', [(), ('NEW',)])
-def test_case_fold_set_reinitialization_keeps_partial_results(values: tuple[str, ...]) -> None:
+@pytest.mark.parametrize('initialized', [False, True])
+def test_case_fold_set_initialization_keeps_partial_results(
+    values: tuple[str, ...], initialized: bool
+) -> None:
     def broken() -> Iterator[str]:
         yield from values
         raise RuntimeError('broken iterator')
 
-    members = CaseFoldSet(['old'])
+    if initialized:
+        members = CaseFoldSet(['old'])
+    else:
+        members = CaseFoldSet.__new__(CaseFoldSet, ['ignored'])
+        assert len(members) == 0
+        assert repr(members) == 'CaseFoldSet()'
     view = members.casefolded
     with pytest.raises(RuntimeError, match='broken iterator'):
         members.__init__(broken())
