@@ -1,4 +1,4 @@
-from collections.abc import ItemsView, Iterator, KeysView, Sequence, Set as AbstractSet, ValuesView
+from collections.abc import ItemsView, Iterator, Sequence, Set as AbstractSet, ValuesView
 from typing import assert_type
 
 from collex import (
@@ -33,7 +33,10 @@ def test_type_inference() -> None:
     identity = IdentityDict(entries)
     assert_type(identity[key], str)
     assert_type(CaseFoldDict({'first': 1}).items(), ItemsView[str, int])
-    assert_type(FrozenCaseFoldDict({'first': 1}).keys(), KeysView[str])
+    assert_type(FrozenCaseFoldDict({'first': 1}).keys() | {'FIRST'}, CaseFoldSet)
+    nullable: CaseFoldDict[int | None] = CaseFoldDict()
+    assert_type(nullable.setdefault('missing'), int | None)
+    assert_type(CaseFoldDict(a=1).setdefault('missing', 2), int)
     assert_type(CaseFoldSet(['first']) | {'FIRST'}, CaseFoldSet)
     assert_type(FrozenCaseFoldSet(['first']).intersection(['FIRST']), FrozenCaseFoldSet)
 

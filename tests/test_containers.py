@@ -241,6 +241,25 @@ def test_case_fold_dict_comparison_passes_storage_to_other_mapping(
     assert seen[0] == {'strasse': 1}
 
 
+def test_frozen_case_fold_dict_supports_non_mutating_dict_operations() -> None:
+    mapping = FrozenCaseFoldDict.fromkeys(['Straße', 'Everest'], 1)
+    assert mapping.copy() is mapping
+    assert hash(mapping) == hash(frozendict.fromkeys(['strasse', 'everest'], 1))
+    assert mapping | {'STRASSE': 2} == {'strasse': 2, 'everest': 1}
+    assert {'STRASSE': 2, 'CELeste': 3} | mapping == {
+        'strasse': 1,
+        'celeste': 3,
+        'everest': 1,
+    }
+    alias = mapping
+    mapping |= CaseFoldDict(STRASSE=2)
+    assert isinstance(mapping, FrozenCaseFoldDict)
+    assert mapping is not alias
+    assert mapping['Straße'] == 2 and alias['Straße'] == 1
+    with pytest.raises(TypeError):
+        hash(FrozenCaseFoldDict(a=[]))
+
+
 def test_frozen_case_fold_set() -> None:
     values = FrozenCaseFoldSet({'Straße', 'Everest'})
 
@@ -251,6 +270,7 @@ def test_frozen_case_fold_set() -> None:
     assert repr(FrozenCaseFoldSet()) == 'FrozenCaseFoldSet()'
     assert repr(FrozenCaseFoldSet({'Everest'})) == "FrozenCaseFoldSet({'everest'})"
     assert repr(FrozenCaseFoldSet({'frozenset'})) == "FrozenCaseFoldSet({'frozenset'})"
+    assert hash(values) == hash(frozenset({'strasse', 'everest'}))
     with pytest.raises(TypeError, match='not case-foldable'):
         FrozenCaseFoldSet([1])  # type: ignore[list-item]
 
@@ -285,6 +305,21 @@ def test_case_fold_set_comparisons_and_algebra(
     for result, expected in results:
         assert type(result) is type(members)
         assert result == expected
+
+
+@pytest.mark.parametrize('factory', [CaseFoldSet, FrozenCaseFoldSet])
+def test_case_fold_set_queries_ignore_unfoldable_nonmembers(
+    factory: Callable[[list[str]], CaseFoldSet | FrozenCaseFoldSet],
+) -> None:
+    members = factory(['a'])
+    assert members.issubset([1, 'A'])
+    assert members.issubset(['A', 1])
+    assert not members.issuperset([1])
+    assert not members.intersection([1])
+    assert not (members & {1})
+    assert members - {1} == {'a'}
+    with pytest.raises(TypeError, match='not case-foldable'):
+        _ = members | {1}
 
 
 def test_case_fold_set_superset_uses_native_membership_for_set_proxy() -> None:
@@ -360,6 +395,26 @@ def test_case_fold_set_intersection_waits_to_iterate_later_operands() -> None:
 
 
 @pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
+def test_case_fold_item_view_folds_membership_but_compares_raw_pairs(
+    factory: Callable[[dict[str, str]], CaseFoldDict[str] | FrozenCaseFoldDict[str]],
+) -> None:
+    items = factory({'Straße': 'value', 'a': 'b'}).items()
+    assert ('STRASSE', 'value') in items
+    for invalid in (('a',), 'ab', ['a', 'b'], 3):
+        assert not operator.contains(items, invalid)
+    other = {('STRASSE', 'value')}
+    expected = {('strasse', 'value'), ('a', 'b')}
+    assert items & other == other & items == set()
+    assert items - other == expected
+    assert other - items == other
+    assert items | other == other | items == expected | other
+    assert items ^ other == other ^ items == expected | other
+    assert items.isdisjoint(other)
+    assert items == FrozenCaseFoldDict({'STRASSE': 'value', 'A': 'b'}).items()
+    assert not (CaseFoldDict(a=[1]).items() ^ FrozenCaseFoldDict(A=[1]).items())
+
+
+@pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
 def test_case_fold_key_view_results_keep_folded_membership(
     factory: Callable[[dict[str, int]], CaseFoldDict[int] | FrozenCaseFoldDict[int]],
 ) -> None:
@@ -367,6 +422,8 @@ def test_case_fold_key_view_results_keep_folded_membership(
     assert keys == {'strasse', 'everest'}
     assert keys != {'STRASSE', 'EVEREST'}
     assert not keys.isdisjoint(['STRASSE'])
+    assert not (keys & {1})
+    assert keys - {1} == keys
 
     answers = [
         (keys | {'STRASSE', 'Celeste'}, {'strasse', 'everest', 'celeste'}),
