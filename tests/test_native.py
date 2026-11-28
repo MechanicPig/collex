@@ -101,7 +101,7 @@ def test_casefold_dictionary_views_are_live() -> None:
     assert 'STRASSE' in keys
     assert ('Straße', 4) in items
     assert ('Straße', 5) not in items
-    assert keys & {'strasse'} == {'strasse'}
+    assert (keys & {'strasse'}).casefolded == {'strasse'}
     mapping |= {'SECOND': 5}
     assert list(reversed(cast(Reversible[tuple[str, int]], items))) == [
         ('second', 5),
