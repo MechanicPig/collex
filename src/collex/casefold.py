@@ -295,12 +295,7 @@ class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
 
 
 class _CaseFoldMapping[VT](Mapping[str, VT]):
-    if TYPE_CHECKING:
-
-        @property
-        def _data(self) -> dict[str, VT] | frozendict[str, VT]: ...
-
-        def __new__(cls, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> Self: ...
+    _data: dict[str, VT] | frozendict[str, VT]
 
     def __getitem__(self, key: str, /) -> VT:
         try:
@@ -351,17 +346,19 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
     def values(self) -> _CaseFoldValues[VT]:
         return _CaseFoldValues(self)
 
-    @classmethod
-    def fromkeys(cls, iterable: Iterable[str], value: VT = None, /) -> Self:
-        return cls(zip(iterable, repeat(value)))
-
 
 class CaseFoldDict[VT](_CaseFoldMapping[VT], MutableMapping[str, VT]):
     """A mapping whose keys support Unicode case-folded lookups."""
 
+    _data: dict[str, VT]
+
     def __init__(self, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> None:
-        self._data: dict[str, VT] = {}
+        self._data = {}  # pyright: ignore[reportIncompatibleVariableOverride]
         self.update(other, **kwargs)
+
+    @classmethod
+    def fromkeys(cls, iterable: Iterable[str], value: VT = None, /) -> Self:
+        return cls(zip(iterable, repeat(value)))
 
     @property
     def casefolded(self) -> MappingProxy[str, VT]:
@@ -455,7 +452,7 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT], MutableMapping[str, VT]):
 class FrozenCaseFoldDict[VT](_CaseFoldMapping[VT]):
     """An owned, read-only snapshot with Unicode case-folded key lookup."""
 
-    _data: frozendict[str, VT]  # pyright: ignore[reportIncompatibleMethodOverride]
+    _data: frozendict[str, VT]  # pyright: ignore[reportIncompatibleVariableOverride]
 
     def __new__(cls, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> Self:
         self = super().__new__(cls)
@@ -467,6 +464,10 @@ class FrozenCaseFoldDict[VT](_CaseFoldMapping[VT]):
             data = frozendict(normalized._data)  # noqa: SLF001  # pyright: ignore[reportCallIssue]
         self._data = data
         return self
+
+    @classmethod
+    def fromkeys(cls, iterable: Iterable[str], value: VT = None, /) -> Self:
+        return cls(zip(iterable, repeat(value)))
 
     @property
     def casefolded(self) -> frozendict[str, VT]:
