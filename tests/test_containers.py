@@ -1,3 +1,4 @@
+import operator
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -224,6 +225,8 @@ def test_case_fold_set_comparisons_and_algebra(
     assert not members.isdisjoint(['STRASSE'])
     assert members.issubset(['STRASSE', 'EVEREST', 'Celeste'])
     assert members.issuperset(['STRASSE'])
+    with pytest.raises(TypeError):
+        operator.or_(members, ['Celeste'])
 
     results = [
         (members | {'EVEREST', 'Celeste'}, {'strasse', 'everest', 'celeste'}),
@@ -281,6 +284,7 @@ def test_case_fold_key_view_results_keep_folded_membership(
 
     answers = [
         (keys | {'STRASSE', 'Celeste'}, {'strasse', 'everest', 'celeste'}),
+        (keys | ['STRASSE', 'Celeste'], {'strasse', 'everest', 'celeste'}),
         (keys & {'STRASSE'}, {'strasse'}),
         (keys - {'STRASSE'}, {'everest'}),
         ({'STRASSE', 'Celeste'} - keys, {'celeste'}),

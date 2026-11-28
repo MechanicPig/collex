@@ -36,6 +36,15 @@ def test_type_inference() -> None:
     assert_type(FrozenCaseFoldDict({'first': 1}).keys(), KeysView[str])
     assert_type(CaseFoldSet(['first']) | {'FIRST'}, CaseFoldSet)
     assert_type(FrozenCaseFoldSet(['first']).intersection(['FIRST']), FrozenCaseFoldSet)
+
+    class TaggedSet(CaseFoldSet):
+        pass
+
+    class TaggedFrozenSet(FrozenCaseFoldSet):
+        pass
+
+    assert_type(TaggedSet(['first']) | {'FIRST'}, TaggedSet)
+    assert_type(TaggedFrozenSet(['first']).intersection(['FIRST']), TaggedFrozenSet)
     assert_type(KeyedDict([1], key=str).values(), ValuesView[int])
 
     sequence = SequenceProxy([1, 2])

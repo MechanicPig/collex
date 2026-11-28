@@ -53,17 +53,12 @@ def _folded(values: Iterable[str]) -> _FoldedMembers:
     return set(map(_fold, values))
 
 
-class _CaseFoldSetOperations[R: AbstractSet[str]](AbstractSet[str]):
+class _CaseFoldSetOperations(AbstractSet[str]):
     __slots__ = ()
-
-    _accepts_iterable_operands = False
 
     @property
     @abstractmethod
     def _members(self) -> _FoldedMembers: ...
-
-    @abstractmethod
-    def _result(self, members: AbstractSet[str]) -> R: ...
 
     def _compare(
         self,
@@ -100,62 +95,17 @@ class _CaseFoldSetOperations[R: AbstractSet[str]](AbstractSet[str]):
     def __gt__(self, other: AbstractSet[object], /) -> bool:
         return self._compare(other, gt, reverse=True)
 
-    def _accepts_operand(self, other: object) -> bool:
-        return isinstance(other, AbstractSet) or (
-            self._accepts_iterable_operands and isinstance(other, Iterable)
-        )
-
-    def __or__(self, other: AbstractSet[object], /) -> R:
-        if not self._accepts_operand(other):
-            return NotImplemented
-        members = self._members
-        values = _iter_folded(cast(Iterable[str], other))
-        if isinstance(members, (set, frozenset)):
-            return self._result(members.union(values))
-        return self._result(members | values)
-
-    __ror__ = __or__
-
-    def __and__(self, other: AbstractSet[object], /) -> R:
-        if not self._accepts_operand(other):
-            return NotImplemented
-        members = self._members
-        values = _iter_folded(cast(Iterable[str], other))
-        if isinstance(members, (set, frozenset)):
-            return self._result(members.intersection(values))
-        return self._result(members & values)
-
-    __rand__ = __and__
-
-    def __sub__(self, other: AbstractSet[object], /) -> R:
-        if not self._accepts_operand(other):
-            return NotImplemented
-        members = self._members
-        values = _iter_folded(cast(Iterable[str], other))
-        if isinstance(members, (set, frozenset)):
-            return self._result(members.difference(values))
-        return self._result(members - values)
-
-    def __rsub__(self, other: AbstractSet[object], /) -> R:
-        if not self._accepts_operand(other):
-            return NotImplemented
-        return self._result(_folded(cast(Iterable[str], other)) - self._members)
-
-    def __xor__(self, other: AbstractSet[object], /) -> R:
-        if not self._accepts_operand(other):
-            return NotImplemented
-        return self._result(self._members ^ _folded(cast(Iterable[str], other)))
-
-    __rxor__ = __xor__
-
     def isdisjoint(self, other: Iterable[object], /) -> bool:
         if isinstance(other, _CaseFoldSetOperations):
             return self._members.isdisjoint(other._members)
         return not any(value in self for value in other)
 
 
-class _CaseFoldSet[R: AbstractSet[str], S: set[str] | frozenset[str]](_CaseFoldSetOperations[R]):
+class _CaseFoldSet[S: set[str] | frozenset[str]](_CaseFoldSetOperations):
     _values: S
+
+    @abstractmethod
+    def _result(self, members: AbstractSet[str]) -> Self: ...
 
     @property
     def _members(self) -> _FoldedMembers:
@@ -170,16 +120,47 @@ class _CaseFoldSet[R: AbstractSet[str], S: set[str] | frozenset[str]](_CaseFoldS
     def __len__(self, /) -> int:
         return len(self._values)
 
-    def union(self, *others: Iterable[str]) -> R:
+    def __or__(self, other: AbstractSet[object], /) -> Self:
+        if not isinstance(other, AbstractSet):
+            return NotImplemented
+        return self._result(self._values.union(_iter_folded(cast(Iterable[str], other))))
+
+    __ror__ = __or__
+
+    def __and__(self, other: AbstractSet[object], /) -> Self:
+        if not isinstance(other, AbstractSet):
+            return NotImplemented
+        return self._result(self._values.intersection(_iter_folded(cast(Iterable[str], other))))
+
+    __rand__ = __and__
+
+    def __sub__(self, other: AbstractSet[object], /) -> Self:
+        if not isinstance(other, AbstractSet):
+            return NotImplemented
+        return self._result(self._values.difference(_iter_folded(cast(Iterable[str], other))))
+
+    def __rsub__(self, other: AbstractSet[object], /) -> Self:
+        if not isinstance(other, AbstractSet):
+            return NotImplemented
+        return self._result(_folded(cast(Iterable[str], other)) - self._values)
+
+    def __xor__(self, other: AbstractSet[object], /) -> Self:
+        if not isinstance(other, AbstractSet):
+            return NotImplemented
+        return self._result(self._values ^ _folded(cast(Iterable[str], other)))
+
+    __rxor__ = __xor__
+
+    def union(self, *others: Iterable[str]) -> Self:
         return self._result(self._values.union(*map(_iter_folded, others)))
 
-    def intersection(self, *others: Iterable[str]) -> R:
+    def intersection(self, *others: Iterable[str]) -> Self:
         return self._result(self._values.intersection(*map(_iter_folded, others)))
 
-    def difference(self, *others: Iterable[str]) -> R:
+    def difference(self, *others: Iterable[str]) -> Self:
         return self._result(self._values.difference(*map(_iter_folded, others)))
 
-    def symmetric_difference(self, other: Iterable[str], /) -> R:
+    def symmetric_difference(self, other: Iterable[str], /) -> Self:
         return self._result(self._values.symmetric_difference(_iter_folded(other)))
 
     def issubset(self, other: Iterable[str], /) -> bool:
@@ -189,41 +170,42 @@ class _CaseFoldSet[R: AbstractSet[str], S: set[str] | frozenset[str]](_CaseFoldS
         return self._values.issuperset(_iter_folded(other))
 
 
-class FrozenCaseFoldSet(_CaseFoldSet['FrozenCaseFoldSet', frozenset[str]]):
+class FrozenCaseFoldSet(_CaseFoldSet[frozenset[str]]):
     """An immutable string set with Unicode case-folded membership checks."""
 
     def __init__(self, values: Iterable[str] = (), /) -> None:
         self._values = frozenset(_iter_folded(values))
 
-    def _result(self, members: AbstractSet[str]) -> FrozenCaseFoldSet:
-        if type(self) is not FrozenCaseFoldSet:
-            return type(self)(members)
-        result = FrozenCaseFoldSet.__new__(FrozenCaseFoldSet)
+    def _result(self, members: AbstractSet[str]) -> Self:
+        cls = type(self)
+        if cls is not FrozenCaseFoldSet:
+            return cls(members)
+        result = cls.__new__(cls)
         result._values = frozenset(members)
         return result
 
-    def copy(self, /) -> FrozenCaseFoldSet:
+    def copy(self, /) -> Self:
         return self if type(self) is FrozenCaseFoldSet else type(self)(self)
 
     def __repr__(self) -> str:
         return f'{type(self).__name__}{repr(self._values).removeprefix("frozenset")}'
 
 
-class CaseFoldSet(_CaseFoldSet['CaseFoldSet', set[str]], MutableSet[str]):
+class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
     """A mutable string set with Unicode case-folded membership checks."""
 
     def __init__(self, values: Iterable[str] = (), /) -> None:
         self._values = set(_iter_folded(values))
 
     @classmethod
-    def _from_members(cls, members: AbstractSet[str]) -> CaseFoldSet:
+    def _from_members(cls, members: AbstractSet[str]) -> Self:
         if cls is not CaseFoldSet:
             return cls(members)
         result = cls.__new__(cls)
         result._values = members if type(members) is set else set(members)
         return result
 
-    def _result(self, members: AbstractSet[str]) -> CaseFoldSet:
+    def _result(self, members: AbstractSet[str]) -> Self:
         return type(self)._from_members(members)
 
     def add(self, value: str, /) -> None:
@@ -241,7 +223,7 @@ class CaseFoldSet(_CaseFoldSet['CaseFoldSet', set[str]], MutableSet[str]):
     def clear(self, /) -> None:
         self._values.clear()
 
-    def copy(self, /) -> CaseFoldSet:
+    def copy(self, /) -> Self:
         return self._result(self._values.copy())
 
     def update(self, *others: Iterable[str]) -> None:
@@ -528,9 +510,58 @@ def _mapping_equal(values: Mapping[str, object], other: object) -> bool:
     return NotImplemented
 
 
-class _CaseFoldKeys[V](_CaseFoldSetOperations[CaseFoldSet], KeysView[str]):
+class _CaseFoldKeysOperations(_CaseFoldSetOperations):
     __slots__ = ()
-    _accepts_iterable_operands = True
+
+    def _result(self, members: AbstractSet[str]) -> CaseFoldSet:
+        return CaseFoldSet._from_members(members)  # noqa: SLF001
+
+    def __or__(self, other: Iterable[object], /) -> CaseFoldSet:
+        if not isinstance(other, Iterable):
+            return NotImplemented
+        members = self._members
+        values = _iter_folded(cast(Iterable[str], other))
+        if isinstance(members, (set, frozenset)):
+            return self._result(members.union(values))
+        return self._result(members | values)
+
+    __ror__ = __or__
+
+    def __and__(self, other: Iterable[object], /) -> CaseFoldSet:
+        if not isinstance(other, Iterable):
+            return NotImplemented
+        members = self._members
+        values = _iter_folded(cast(Iterable[str], other))
+        if isinstance(members, (set, frozenset)):
+            return self._result(members.intersection(values))
+        return self._result(members & values)
+
+    __rand__ = __and__
+
+    def __sub__(self, other: Iterable[object], /) -> CaseFoldSet:
+        if not isinstance(other, Iterable):
+            return NotImplemented
+        members = self._members
+        values = _iter_folded(cast(Iterable[str], other))
+        if isinstance(members, (set, frozenset)):
+            return self._result(members.difference(values))
+        return self._result(members - values)
+
+    def __rsub__(self, other: Iterable[object], /) -> CaseFoldSet:
+        if not isinstance(other, Iterable):
+            return NotImplemented
+        return self._result(_folded(cast(Iterable[str], other)) - self._members)
+
+    def __xor__(self, other: Iterable[object], /) -> CaseFoldSet:
+        if not isinstance(other, Iterable):
+            return NotImplemented
+        return self._result(self._members ^ _folded(cast(Iterable[str], other)))
+
+    __rxor__ = __xor__
+
+
+class _CaseFoldKeys[V](_CaseFoldKeysOperations, KeysView[str]):
+    __slots__ = ()
     _mapping: _CaseFoldMapping[V]
 
     def __init__(self, mapping: _CaseFoldMapping[V]) -> None:
@@ -542,9 +573,6 @@ class _CaseFoldKeys[V](_CaseFoldSetOperations[CaseFoldSet], KeysView[str]):
         if type(mapping) is CaseFoldDict or type(mapping) is FrozenCaseFoldDict:
             return mapping._data.keys()  # noqa: SLF001
         return set(mapping)
-
-    def _result(self, members: AbstractSet[str]) -> CaseFoldSet:
-        return CaseFoldSet._from_members(members)  # noqa: SLF001
 
     def __iter__(self) -> Iterator[str]:
         return iter(self._mapping)
