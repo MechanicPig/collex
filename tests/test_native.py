@@ -61,6 +61,84 @@ def test_ordered_dict_repr_follows_linked_order() -> None:
     assert repr(mapping) == "OrderedDict({'c': 3, 'a': ..., 'b': 2})"
 
 
+def test_ordered_keys_neighbors_and_swap() -> None:
+    mapping = OrderedDict(a=1, b=2, c=3, d=4)
+    assert mapping.first_key() == 'a' and mapping.last_key() == 'd'
+    assert mapping.prev_key('b') == 'a' and mapping.next_key('b') == 'c'
+    with pytest.raises(KeyError):
+        mapping.prev_key('a')
+    with pytest.raises(KeyError):
+        mapping.next_key('d')
+    with pytest.raises(KeyError):
+        mapping.next_key('missing')
+    with pytest.raises(KeyError):
+        OrderedDict().first_key()
+    with pytest.raises(KeyError):
+        OrderedDict().last_key()
+
+    iterator = iter(mapping)
+    mapping.swap('a', 'd')
+    with pytest.raises(RuntimeError, match='mutated during iteration'):
+        next(iterator)
+    assert list(mapping.items()) == [('d', 4), ('b', 2), ('c', 3), ('a', 1)]
+    mapping.swap('c', 'b')
+    assert list(mapping) == ['d', 'c', 'b', 'a']
+    mapping.swap('c', 'c')
+    with pytest.raises(KeyError):
+        mapping.swap('missing', 'd')
+    assert list(mapping) == ['d', 'c', 'b', 'a']
+
+    keyed = KeyedOrderedDict([1, 2, 3], key=str)
+    keyed.swap('1', '3')
+    assert keyed.first_key() == '3' and keyed.last_key() == '1'
+    assert keyed.prev_key('2') == '3' and keyed.next_key('2') == '1'
+
+
+def test_ordered_iteration_reuses_stored_hashes() -> None:
+    calls = 0
+
+    class Key:
+        def __hash__(self) -> int:
+            nonlocal calls
+            calls += 1
+            return 42
+
+    key = Key()
+    mapping: OrderedDict[Key, int] = OrderedDict()
+    mapping[key] = 1
+    assert calls == 1
+    assert list(mapping) == list(reversed(mapping)) == [key]
+    assert list(mapping.items()) == [(key, 1)]
+    assert list(mapping.values()) == [1]
+    assert calls == 1
+
+    items = iter(OrderedDict(a=1, b=2).items())
+    assert next(items) == ('a', 1)
+    assert list(pickle.loads(pickle.dumps(items))) == list(items) == [('b', 2)]
+
+
+def test_ordered_swap_rejects_reentrant_mutation_from_hash() -> None:
+    mapping: OrderedDict[object, int] = OrderedDict(a=1, b=2)
+
+    class ReentrantKey:
+        def __hash__(self) -> int:
+            mapping.clear()
+            return 0
+
+    with pytest.raises(RuntimeError, match='reentrant mutation'):
+        mapping.swap('a', ReentrantKey())
+    assert list(mapping.items()) == [('a', 1), ('b', 2)]
+
+
+def test_ordered_iterator_cycle_is_collectible() -> None:
+    mapping: OrderedDict[str, object] = OrderedDict(a=1)
+    mapping['iterator'] = iter(mapping)
+    reference = weakref.ref(mapping)
+    del mapping
+    gc.collect()
+    assert reference() is None
+
+
 def test_ordered_iterator_checks_structural_mutations() -> None:
     mapping = OrderedDict(a=1, b=2)
     iterator = iter(mapping)
@@ -368,7 +446,8 @@ def test_identity_dictionary_views_follow_dict_protocol() -> None:
     assert not ({a} - keys)
     assert keys ^ {c} == IdentitySet([a, b])
     assert keys.isdisjoint([object()])
-    assert items == {(a, 1), (b, 2), (c, 3)}
+    assert items == IdentityDict([(a, 1), (b, 2), (c, 3)]).items()
+    assert items != {(a, 1), (b, 2), (c, 3)}
     assert IdentitySet([b]) < keys
 
 
@@ -397,6 +476,11 @@ def test_identity_keys_algebra_preserves_identity() -> None:
         with pytest.raises(TypeError):
             _ = view >= native
     assert not (left & right)
+    keys = IdentitySet([x, y])
+    assert keys == both and both == keys
+    assert keys > left and left < keys
+    assert left & keys == keys & left == IdentitySet([x])
+    assert left & [y, x] == [y, x] & left == IdentitySet([x])
     assert left - right == IdentitySet([x])
     assert {y} - left == IdentitySet([y])
     assert left ^ right == right ^ left == IdentitySet([x, y])
@@ -409,6 +493,9 @@ def test_identity_items_difference_distinguishes_equal_keys() -> None:
     a = IdentityDict([(x, 0)])
     b = IdentityDict([(y, 0)])
     left, right, foreign = a.items(), b.items(), {(y, 0)}
+    assert left != {(x, 0)} and {(x, 0)} != left
+    with pytest.raises(TypeError):
+        _ = left <= foreign
     assert left.isdisjoint(right)
     assert not (left & right)
     assert left - right == set(left)

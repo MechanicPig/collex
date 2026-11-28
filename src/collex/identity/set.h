@@ -9,7 +9,7 @@ enum idset_operation {
     SET_SYMMETRIC_DIFFERENCE,
 };
 
-int idset_check(PyObject *);
 PyObject *idset_iterable_binary(PyObject *, PyObject *, enum idset_operation);
+PyObject *idset_compare(PyObject *, PyObject *, int);
 
 #endif

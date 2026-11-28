@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Ordered, identity-based and case-folded containers and read-only views"
 readme = "README.md"
 license-files = ["LICENSE.cpython"]
-requires-python = ">=3.15"
+requires-python = ">=3.15,<3.16"
 classifiers = ["Programming Language :: Python :: Implementation :: CPython"]
 
 [dependency-groups]

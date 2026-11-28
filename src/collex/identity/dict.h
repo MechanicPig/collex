@@ -61,5 +61,6 @@ PyObject *iddict_view_new(IdentityDictObject *, enum iddict_view_kind);
 PyObject *iddict_iter_new(IdentityDictObject *, enum iddict_view_kind, int);
 int iddict_views_ready(PyObject *);
 int iddict_keys_check(PyObject *);
+Py_ssize_t iddict_keys_scan_size(PyObject *);
 
 #endif

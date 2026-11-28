@@ -1,11 +1,13 @@
 # collex
 
-Containers for CPython 3.15 and newer.
+Containers for CPython 3.15 with the GIL enabled. The development interpreter is
+CPython 3.15.2. Free-threaded CPython and subinterpreters are unsupported.
+The native extensions depend on CPython layouts and are built per minor version.
 
 - `OrderedDict` supports inserting and moving entries relative to existing keys.
 - `IdentityDict` and `IdentitySet` compare objects by identity and accept unhashable objects.
 - `KeyedDict` and `KeyedOrderedDict` derive keys from values.
-- `CaseFoldDict`, `FrozenCaseFoldDict`, and `FrozenCaseFoldSet` support Unicode case-folded lookups.
+- `CaseFoldDict`, `FrozenCaseFoldDict`, `CaseFoldSet`, and `FrozenCaseFoldSet` support Unicode case-folded lookups.
 - `SequenceProxy`, `SetProxy`, and `MappingProxy` provide live read-only views of their backing containers.
 
 `IdentityDict` embeds CPython's `PyDictObject` and uses a compact insertion-ordered
@@ -15,9 +17,11 @@ references to both keys and values, and its views iterate the entries in place.
 `IdentitySet` embeds CPython's `PySetObject` and stores members in its `setentry`
 slots. Probing compares object pointers directly.
 Iteration order is unspecified, and `pop()` removes an arbitrary member.
-Set operators take identity sets, sets, and frozensets. The named set operations accept any
-iterable, with membership matched by identity. Set equality is defined
-between identity sets.
+Set operators take identity sets, identity keys views, sets, and frozensets on
+the right. The named set operations accept any iterable, with membership matched
+by identity. Comparisons support identity sets and identity keys views. Intersection
+between identity containers scans the smaller table where both operands expose
+identity membership.
 
 A new `OrderedDict` entry normally goes at the end. Use
 `insert_before(anchor, key, value)` or `insert_after(anchor, key, value)` to choose
@@ -29,6 +33,14 @@ existing entry. The vendored implementation is based on CPython 3.15.2's
 index to find linked-list nodes. Relative positioning takes expected constant
 time, with amortized constant-time insertion.
 
+`first_key()` and `last_key()` return the endpoints. `prev_key(key)` and
+`next_key(key)` return the adjacent key. They raise `KeyError` when the key or
+neighbor is missing. `swap(first, second)` exchanges the positions of two
+existing keys. These operations take expected constant time.
+Use the ordered mapping's methods to mutate it. Explicit calls such as
+`dict.__setitem__(ordered, key, value)` bypass the linked-list index and are
+unsupported.
+
 With `KeyedOrderedDict`, pass only the value after the anchor when inserting.
 The key comes from the configured projection.
 
@@ -38,6 +50,11 @@ Mapping views stay live, support reverse iteration, and expose a read-only
 Its set operations match objects by identity and return `IdentitySet`, including
 when keys are unhashable. `IdentityDict.items()` matches keys by identity and
 values by equality. Its set operations return Python sets of hashable pairs.
+Its comparisons support other identity items views.
+
+The `.casefolded` property gives direct access to canonical keys or members
+without folding lookups again. Mutable containers expose live read-only proxies.
+Frozen containers expose their immutable `frozendict` or `frozenset` storage.
 
 `SetProxy` delegates set operators and comparisons to its backing set.
 Results have the type and semantics supplied by the operands. The proxies
@@ -50,3 +67,8 @@ install keeps compiled extensions under `build/`. After changing C sources or
 adding package files, rerun `uv sync --frozen --reinstall-package collex`.
 
 Build a wheel and source distribution with `uv build --out-dir build/dist`.
+Run the [container benchmarks](docs/benchmarks.md) with `uv run python benchmarks/containers.py`.
+Linux CI also runs the tests on CPython debug and against native extensions
+built with ASan and UBSan.
+See [native safety and validation](docs/native-safety.md) for the assumptions
+behind the C implementations and the local validation command.

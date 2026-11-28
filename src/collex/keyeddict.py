@@ -168,3 +168,18 @@ class KeyedOrderedDict[KT, VT](KeyedDict[KT, VT]):
 
     def move_after(self, key: KT, anchor: KT, /) -> None:
         self._data.move_after(key, anchor)
+
+    def first_key(self) -> KT:
+        return self._data.first_key()
+
+    def last_key(self) -> KT:
+        return self._data.last_key()
+
+    def prev_key(self, key: KT, /) -> KT:
+        return self._data.prev_key(key)
+
+    def next_key(self, key: KT, /) -> KT:
+        return self._data.next_key(key)
+
+    def swap(self, first: KT, second: KT, /) -> None:
+        self._data.swap(first, second)

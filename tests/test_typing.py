@@ -64,8 +64,8 @@ def test_type_inference() -> None:
     assert_type(reversed(sequence), Iterator[int])
 
     proxy = SetProxy({1, 2})
-    assert_type(proxy & {1, 3}, set[int] | frozenset[int] | IdentitySet[int])
-    assert_type(proxy | {'first'}, set[int | str] | frozenset[int | str] | IdentitySet[int | str])
+    assert_type(proxy & {1, 3}, AbstractSet[int])
+    assert_type(proxy | {'first'}, AbstractSet[int | str])
     assert_type({'first'} | proxy, set[str | int])
 
     def accepts_abstract_set(values: AbstractSet[int]) -> bool:

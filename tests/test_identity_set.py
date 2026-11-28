@@ -117,8 +117,11 @@ def test_identity_set_interoperates_with_set_operands_and_proxy() -> None:
     assert values & {a, b} == IdentitySet([a])
     assert values - {b} == IdentitySet([a])
     assert values ^ {a, b} == IdentitySet([b])
-    assert values <= {a, b}
     assert values != {a}
+    with pytest.raises(TypeError):
+        operator.le(values, {a, b})
+    with pytest.raises(TypeError):
+        operator.ge(frozenset({a, b}), values)
     assert (SetProxy(values) | {b}) == IdentitySet([a, b])
 
 

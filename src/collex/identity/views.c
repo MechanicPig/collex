@@ -252,11 +252,11 @@ iddict_keys_check(PyObject *op)
     return Py_IS_TYPE(op, &IdentityKeysType);
 }
 
-static int
-iddict_set_like(PyObject *op)
+Py_ssize_t
+iddict_keys_scan_size(PyObject *op)
 {
-    return Py_IS_TYPE(op, &IdentityItemsType) || PyAnySet_Check(op) ||
-           PyObject_TypeCheck(op, &PyDictKeys_Type) || PyObject_TypeCheck(op, &PyDictItems_Type);
+    IdentityDictObject *mapping = ((IdentityView *)op)->dv_dict;
+    return mapping == NULL || mapping->ma_keys == NULL ? 0 : mapping->ma_keys->dk_nentries;
 }
 
 static int
@@ -311,18 +311,9 @@ iddict_compare_members(PyObject *left, PyObject *right, int op)
 }
 
 static PyObject *
-iddict_keys_richcompare(PyObject *left, PyObject *right, int op)
-{
-    if (!iddict_keys_check(right) && !idset_check(right)) {
-        Py_RETURN_NOTIMPLEMENTED;
-    }
-    return iddict_compare_members(left, right, op);
-}
-
-static PyObject *
 iddict_items_richcompare(PyObject *left, PyObject *right, int op)
 {
-    if (!iddict_set_like(right)) {
+    if (!Py_IS_TYPE(right, &IdentityItemsType)) {
         Py_RETURN_NOTIMPLEMENTED;
     }
     return iddict_compare_members(left, right, op);
@@ -544,7 +535,7 @@ static PyTypeObject IdentityKeysType = {
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_DISALLOW_INSTANTIATION,
     .tp_traverse = (traverseproc)iddict_view_traverse,
     .tp_clear = (inquiry)iddict_view_clear,
-    .tp_richcompare = iddict_keys_richcompare,
+    .tp_richcompare = idset_compare,
     .tp_iter = (getiterfunc)iddict_view_iter,
     .tp_methods = iddict_set_view_methods,
     .tp_getset = iddict_view_getset,
