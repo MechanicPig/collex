@@ -2,15 +2,14 @@
 #define COLLEX_IDENTITY_DICT_H
 #include <Python.h>
 
-/* Layouts from CPython 3.15.2's dictobject.h and pycore_dict.h.
-   See LICENSE.cpython for the upstream license. */
+/* Identity hashes can be recomputed from the key pointer. */
 typedef struct {
-    Py_hash_t me_hash;
     PyObject *me_key;
     PyObject *me_value;
 } IdentityEntry;
 
-/* IdentityDict uses only combined general-key tables. */
+/* Layouts from CPython 3.15.2's dictobject.h and pycore_dict.h.
+   See LICENSE.cpython for the upstream license. */
 typedef struct {
     Py_ssize_t dk_refcnt;
     uint8_t dk_log2_size;

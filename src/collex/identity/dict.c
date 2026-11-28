@@ -188,7 +188,7 @@ resize_table(IdentityDictObject *self)
         for (Py_ssize_t i = 0; i < old->dk_nentries; ++i) {
             IdentityEntry entry = entries[i];
             if (entry.me_key != NULL) {
-                append_entry(self, probe_slot(self, entry.me_key, entry.me_hash), entry);
+                append_entry(self, find_slot(self, entry.me_key), entry);
             }
         }
         PyMem_Free(old);
@@ -335,7 +335,7 @@ insert_missing(IdentityDictObject *self, PyObject *key, PyObject *value,
         }
         slot = probe_slot(self, key, hash);
     }
-    append_entry(self, slot, (IdentityEntry){hash, Py_NewRef(key), Py_NewRef(value)});
+    append_entry(self, slot, (IdentityEntry){Py_NewRef(key), Py_NewRef(value)});
     ++self->_ma_watcher_tag;
     return 0;
 }
@@ -412,7 +412,7 @@ identity_table_copy(IdentityDictObject *dest, IdentityDictObject *src)
             if (entry.me_key != NULL) {
                 Py_INCREF(entry.me_key);
                 Py_INCREF(entry.me_value);
-                append_entry(dest, probe_slot(dest, entry.me_key, entry.me_hash), entry);
+                append_entry(dest, find_slot(dest, entry.me_key), entry);
             }
         }
     }
