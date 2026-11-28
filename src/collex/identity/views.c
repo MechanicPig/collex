@@ -12,7 +12,7 @@ typedef struct {
     IdentityDictObject *mapping;
     Py_ssize_t position;
     Py_ssize_t remaining;
-    size_t version;
+    uint64_t version;
     enum identity_view_kind kind;
     int reverse;
 } IdentityIterator;
@@ -50,7 +50,7 @@ iter_next(IdentityIterator *self)
     if (mapping == NULL) {
         return NULL;
     }
-    if (mapping->version != self->version) {
+    if (mapping->_ma_watcher_tag != self->version) {
         PyErr_SetString(PyExc_RuntimeError, "IdentityDict changed during iteration");
         iter_clear(self);
         return NULL;
@@ -58,31 +58,32 @@ iter_next(IdentityIterator *self)
 
     Py_ssize_t position = self->position;
     Py_ssize_t step = self->reverse ? -1 : 1;
-    while (position >= 0 && position < mapping->nentries) {
-        IdentityEntry entry = mapping->entries[position];
+    while (mapping->ma_keys != NULL && position >= 0 &&
+           position < mapping->ma_keys->dk_nentries) {
+        IdentityEntry entry = identity_entries(mapping->ma_keys)[position];
         position += step;
-        if (entry.key == NULL) {
+        if (entry.me_key == NULL) {
             continue;
         }
         self->position = position;
         --self->remaining;
         if (self->kind == IDENTITY_KEYS) {
-            return Py_NewRef(entry.key);
+            return Py_NewRef(entry.me_key);
         }
         if (self->kind == IDENTITY_VALUES) {
-            return Py_NewRef(entry.value);
+            return Py_NewRef(entry.me_value);
         }
-        Py_INCREF(entry.key);
-        Py_INCREF(entry.value);
+        Py_INCREF(entry.me_key);
+        Py_INCREF(entry.me_value);
         /* Allocation may run the GC. Own both references before it can run. */
         PyObject *pair = PyTuple_New(2);
         if (pair == NULL) {
-            Py_DECREF(entry.key);
-            Py_DECREF(entry.value);
+            Py_DECREF(entry.me_key);
+            Py_DECREF(entry.me_value);
             return NULL;
         }
-        PyTuple_SET_ITEM(pair, 0, entry.key);
-        PyTuple_SET_ITEM(pair, 1, entry.value);
+        PyTuple_SET_ITEM(pair, 0, entry.me_key);
+        PyTuple_SET_ITEM(pair, 1, entry.me_value);
         return pair;
     }
     iter_clear(self);
@@ -93,7 +94,7 @@ static PyObject *
 iter_length_hint(IdentityIterator *self, PyObject *ignored)
 {
     Py_ssize_t length = 0;
-    if (self->mapping != NULL && self->mapping->version == self->version) {
+    if (self->mapping != NULL && self->mapping->_ma_watcher_tag == self->version) {
         length = self->remaining;
     }
     return PyLong_FromSsize_t(length);
@@ -125,9 +126,10 @@ identity_iter_new(IdentityDictObject *mapping, enum identity_view_kind kind, int
         return NULL;
     }
     self->mapping = (IdentityDictObject *)Py_NewRef(mapping);
-    self->position = reverse ? mapping->nentries - 1 : 0;
-    self->remaining = mapping->base.ma_used;
-    self->version = mapping->version;
+    Py_ssize_t nentries = mapping->ma_keys == NULL ? 0 : mapping->ma_keys->dk_nentries;
+    self->position = reverse ? nentries - 1 : 0;
+    self->remaining = mapping->ma_used;
+    self->version = mapping->_ma_watcher_tag;
     self->kind = kind;
     self->reverse = reverse;
     PyObject_GC_Track(self);
@@ -159,7 +161,7 @@ view_dealloc(IdentityView *self)
 static Py_ssize_t
 view_length(IdentityView *self)
 {
-    return self->mapping == NULL ? 0 : self->mapping->base.ma_used;
+    return self->mapping == NULL ? 0 : self->mapping->ma_used;
 }
 
 static enum identity_view_kind

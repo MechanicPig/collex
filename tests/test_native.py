@@ -11,6 +11,7 @@ from collex import (
     CaseFoldDict,
     FrozenCaseFoldDict,
     IdentityDict,
+    IdentitySet,
     KeyedOrderedDict,
     MappingProxy,
     OrderedDict,
@@ -340,6 +341,22 @@ def test_ordered_node_index_handles_hash_collisions_and_deletion() -> None:
         keys[9],
     ]
     assert next(iter(mapping)) is keys[1]
+
+
+def test_identity_container_types_match_native_basic_sizes() -> None:
+    assert IdentityDict.__basicsize__ == dict.__basicsize__
+    assert IdentitySet.__basicsize__ == set.__basicsize__
+    assert IdentitySet.__weakrefoffset__ == set.__weakrefoffset__
+
+
+def test_identity_table_can_copy_after_widening_indices() -> None:
+    # More than two thirds of 2**15 entries requires four-byte indices.
+    keys = [object() for _ in range(22_000)]
+    mapping = IdentityDict((key, i) for i, key in enumerate(keys))
+    copied = mapping.copy()
+    for i, key in enumerate(keys):
+        assert copied[key] == i
+    assert list(copied) == keys
 
 
 def test_identity_table_preserves_order_through_compaction_and_lifo_pop() -> None:
