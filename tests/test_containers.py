@@ -209,6 +209,23 @@ def test_case_fold_dict_copy_and_update_keep_independent_storage() -> None:
     assert repr(branch) == "CaseFoldDict({'first': 3})"
 
 
+def test_case_fold_dict_initialization_updates_existing_storage() -> None:
+    def broken() -> Iterator[tuple[str, int]]:
+        yield 'NEW', 3
+        raise RuntimeError('broken iterator')
+
+    mapping: CaseFoldDict[int] = CaseFoldDict.__new__(CaseFoldDict, ignored=0)
+    assert not mapping
+    view = mapping.casefolded
+    mapping.__init__(KEEP=1, CHANGE=1)
+    mapping.__init__(change=2)
+    mapping.__init__()
+    with pytest.raises(RuntimeError, match='broken iterator'):
+        mapping.__init__(broken())
+
+    assert mapping.casefolded == view == {'keep': 1, 'change': 2, 'new': 3}
+
+
 def test_frozen_case_fold_dict_accepts_case_fold_dict_constructor_inputs() -> None:
     pairs = [('Straße', 1), ('STRASSE', 2)]
     mutable = CaseFoldDict(pairs, EVEREST=3, Strasse=4)

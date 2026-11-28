@@ -223,7 +223,8 @@ class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
         return self
 
     def __init__(self, values: Iterable[str] = (), /) -> None:
-        self._data.__init__(_iter_folded(values))
+        self._data.clear()
+        self._data.update(_iter_folded(values))
 
     @property
     def casefolded(self) -> SetProxy[str]:
@@ -355,10 +356,14 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
 class CaseFoldDict[VT](_CaseFoldMapping[VT], MutableMapping[str, VT]):
     """A mapping whose keys support Unicode case-folded lookups."""
 
-    _data: dict[str, VT]
+    _data: dict[str, VT]  # pyright: ignore[reportIncompatibleVariableOverride]
+
+    def __new__(cls, *args: object, **kwargs: object) -> Self:
+        self = super().__new__(cls)
+        self._data = {}
+        return self
 
     def __init__(self, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> None:
-        self._data = {}  # pyright: ignore[reportIncompatibleVariableOverride]
         self.update(other, **kwargs)
 
     @classmethod
