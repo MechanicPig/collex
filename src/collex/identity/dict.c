@@ -872,12 +872,12 @@ int identity_set_ready(PyObject *module, PyObject *abc);
 
 static struct PyModuleDef identity_module = {
     PyModuleDef_HEAD_INIT,
-    .m_name = "_collections",
+    .m_name = "_identity",
     .m_size = 0,
 };
 
 PyMODINIT_FUNC
-PyInit__collections(void)
+PyInit__identity(void)
 {
     PyObject *module = PyModule_Create(&identity_module);
     if (module == NULL) {

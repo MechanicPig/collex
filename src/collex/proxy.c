@@ -5,6 +5,11 @@ typedef struct {
     PyObject *source;
 } Proxy;
 
+typedef struct {
+    PyObject *set_abc;
+} proxy_state;
+
+static struct PyModuleDef proxy_module;
 static PyTypeObject SetProxyType;
 
 static int
@@ -248,17 +253,14 @@ set_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
         source = ((Proxy *)source)->source;
     }
     if (!PyAnySet_Check(source)) {
-        PyObject *abc = PyImport_ImportModule("collections.abc");
-        if (abc == NULL) {
+        /* The static type uses the single-phase module in this interpreter. */
+        PyObject *module = PyState_FindModule(&proxy_module);
+        proxy_state *state = module == NULL ? NULL : PyModule_GetState(module);
+        if (state == NULL || state->set_abc == NULL) {
+            PyErr_SetString(PyExc_RuntimeError, "SetProxy module state is unavailable");
             return NULL;
         }
-        PyObject *set = PyObject_GetAttrString(abc, "Set");
-        Py_DECREF(abc);
-        if (set == NULL) {
-            return NULL;
-        }
-        int is_set = PyObject_IsInstance(source, set);
-        Py_DECREF(set);
+        int is_set = PyObject_IsInstance(source, state->set_abc);
         if (is_set <= 0) {
             if (is_set == 0) {
                 PyErr_SetString(PyExc_TypeError, "SetProxy requires a set");
@@ -351,7 +353,7 @@ static PyTypeObject SequenceProxyType = {
     .tp_repr = (reprfunc)proxy_repr,
     .tp_as_sequence = &sequence_slots,
     .tp_as_mapping = &sequence_mapping,
-    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_SEQUENCE,
     .tp_doc = "Live read-only view of a sequence.",
     .tp_traverse = (traverseproc)proxy_traverse,
     .tp_clear = (inquiry)proxy_clear,
@@ -379,10 +381,35 @@ static PyTypeObject SetProxyType = {
     .tp_new = set_new,
 };
 
+static int
+proxy_module_traverse(PyObject *module, visitproc visit, void *arg)
+{
+    proxy_state *state = PyModule_GetState(module);
+    Py_VISIT(state->set_abc);
+    return 0;
+}
+
+static int
+proxy_module_clear(PyObject *module)
+{
+    proxy_state *state = PyModule_GetState(module);
+    Py_CLEAR(state->set_abc);
+    return 0;
+}
+
+static void
+proxy_module_free(void *module)
+{
+    proxy_module_clear(module);
+}
+
 static struct PyModuleDef proxy_module = {
     PyModuleDef_HEAD_INIT,
     .m_name = "_proxy",
-    .m_size = 0,
+    .m_size = sizeof(proxy_state),
+    .m_traverse = proxy_module_traverse,
+    .m_clear = proxy_module_clear,
+    .m_free = proxy_module_free,
 };
 
 PyMODINIT_FUNC
@@ -392,7 +419,10 @@ PyInit__proxy(void)
     if (module == NULL) {
         return NULL;
     }
-    if (PyType_Ready(&ProxyIteratorType) < 0 ||
+    proxy_state *state = PyModule_GetState(module);
+    state->set_abc = PyImport_ImportModuleAttrString("collections.abc", "Set");
+    if (state->set_abc == NULL ||
+        PyType_Ready(&ProxyIteratorType) < 0 ||
         PyModule_AddType(module, &SequenceProxyType) < 0 ||
         PyModule_AddType(module, &SetProxyType) < 0) {
         Py_CLEAR(module);

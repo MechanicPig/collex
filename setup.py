@@ -15,13 +15,13 @@ setup(
     ext_modules=[
         Extension('collex._ordered', ['src/collex/ordered.c']),
         Extension(
-            'collex._identity._collections',
+            'collex.identity._identity',
             [
-                'src/collex/_identity/dict.c',
-                'src/collex/_identity/views.c',
-                'src/collex/_identity/set.c',
+                'src/collex/identity/dict.c',
+                'src/collex/identity/views.c',
+                'src/collex/identity/set.c',
             ],
-            depends=['src/collex/_identity/dict.h'],
+            depends=['src/collex/identity/dict.h'],
         ),
         Extension('collex._proxy', ['src/collex/proxy.c']),
     ],

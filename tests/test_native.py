@@ -126,6 +126,14 @@ def test_sequence_proxy_keeps_live_read_only_sequence() -> None:
     assert not hasattr(proxy, 'append')
 
 
+def test_sequence_proxy_matches_sequence_patterns() -> None:
+    match SequenceProxy([1, 2, 3]):
+        case [1, *tail]:
+            assert tail == [2, 3]
+        case _:
+            pytest.fail('SequenceProxy did not match a sequence pattern')
+
+
 @pytest.mark.parametrize('source', [{0: 1}, frozendict.fromkeys((0,), 1), type('D', (dict,), {})()])
 def test_sequence_proxy_rejects_mappings(source: object) -> None:
     with pytest.raises(TypeError, match='requires a sequence'):

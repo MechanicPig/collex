@@ -1,1 +1,1 @@
-include src/collex/_identity/dict.h
+include src/collex/identity/dict.h
