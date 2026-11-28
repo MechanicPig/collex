@@ -61,7 +61,7 @@ def _iter_folded(values: Iterable[str]) -> Iterable[str]:
     return generator()
 
 
-def _iter_casefoldable(values: Iterable[object]) -> Iterable[str]:
+def _iter_foldable(values: Iterable[object]) -> Iterable[str]:
     if isinstance(values, _CaseFoldSetOperations):
         return values._data
 
@@ -141,14 +141,14 @@ class _CaseFoldSet[S: set[str] | frozenset[str]](_CaseFoldSetOperations[S]):
     def __and__(self, other: AbstractSet[object], /) -> Self:
         if not isinstance(other, AbstractSet):
             return NotImplemented
-        return self._from_storage(self._data.intersection(_iter_casefoldable(other)))
+        return self._from_storage(self._data.intersection(_iter_foldable(other)))
 
     __rand__ = __and__
 
     def __sub__(self, other: AbstractSet[object], /) -> Self:
         if not isinstance(other, AbstractSet):
             return NotImplemented
-        return self._from_storage(self._data.difference(_iter_casefoldable(other)))
+        return self._from_storage(self._data.difference(_iter_foldable(other)))
 
     def __rsub__(self, other: AbstractSet[object], /) -> Self:
         if not isinstance(other, AbstractSet):
@@ -166,16 +166,16 @@ class _CaseFoldSet[S: set[str] | frozenset[str]](_CaseFoldSetOperations[S]):
         return self._from_storage(self._data.union(*map(_iter_folded, others)))
 
     def intersection(self, *others: Iterable[object]) -> Self:
-        return self._from_storage(self._data.intersection(*map(_iter_casefoldable, others)))
+        return self._from_storage(self._data.intersection(*map(_iter_foldable, others)))
 
     def difference(self, *others: Iterable[object]) -> Self:
-        return self._from_storage(self._data.difference(*map(_iter_casefoldable, others)))
+        return self._from_storage(self._data.difference(*map(_iter_foldable, others)))
 
     def symmetric_difference(self, other: Iterable[str], /) -> Self:
         return self._from_storage(self._data.symmetric_difference(_iter_folded(other)))
 
     def issubset(self, other: Iterable[object], /) -> bool:
-        return self._data.issubset(_iter_casefoldable(other))
+        return self._data.issubset(_iter_foldable(other))
 
     def issuperset(self, other: Iterable[object], /) -> bool:
         if isinstance(other, _CaseFoldSetOperations):
@@ -261,10 +261,10 @@ class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
         self._data.update(*map(_iter_folded, others))
 
     def intersection_update(self, *others: Iterable[object]) -> None:
-        self._data.intersection_update(*map(_iter_casefoldable, others))
+        self._data.intersection_update(*map(_iter_foldable, others))
 
     def difference_update(self, *others: Iterable[object]) -> None:
-        self._data.difference_update(*map(_iter_casefoldable, others))
+        self._data.difference_update(*map(_iter_foldable, others))
 
     def symmetric_difference_update(self, other: Iterable[str], /) -> None:
         self._data.symmetric_difference_update(_iter_folded(other))
@@ -524,14 +524,14 @@ class _CaseFoldKeysOperations(_CaseFoldSetOperations[KeysView[str]]):
     def __and__(self, other: Iterable[object], /) -> CaseFoldSet:
         if not isinstance(other, Iterable):
             return NotImplemented
-        return self._result(self._data & _iter_casefoldable(other))
+        return self._result(self._data & _iter_foldable(other))
 
     __rand__ = __and__
 
     def __sub__(self, other: Iterable[object], /) -> CaseFoldSet:
         if not isinstance(other, Iterable):
             return NotImplemented
-        return self._result(self._data - _iter_casefoldable(other))
+        return self._result(self._data - _iter_foldable(other))
 
     def __rsub__(self, other: Iterable[object], /) -> CaseFoldSet:
         if not isinstance(other, Iterable):
