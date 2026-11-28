@@ -14,7 +14,7 @@ from collections.abc import (
 )
 from itertools import repeat
 from reprlib import recursive_repr
-from typing import TYPE_CHECKING, Protocol, Self, cast, overload
+from typing import TYPE_CHECKING, Any, Protocol, Self, cast, overload
 
 from .proxy import MappingProxy, SetProxy
 
@@ -28,6 +28,7 @@ _MISSING = sentinel('_MISSING')
 type _Item[T] = tuple[str, T]
 type _UpdateSource[T] = SupportsKeysAndGetItem[str, T] | Iterable[_Item[T]]
 type _SetStorage = set[str] | frozenset[str] | KeysView[str]
+type _MappingStorage[V] = dict[str, V] | frozendict[str, V]
 
 
 class _CaseFoldable(Protocol):
@@ -298,12 +299,10 @@ class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
         return f'{type(self).__name__}({values})'
 
 
-class _CaseFoldMapping[VT, S: Mapping[str, object] = dict[str, VT] | frozendict[str, VT]](
-    Mapping[str, VT]
-):
+class _CaseFoldMapping[VT, S: _MappingStorage[Any] = _MappingStorage[VT]](Mapping[str, VT]):
     _data: S
 
-    def __getitem__(self: _CaseFoldMapping[VT], key: str, /) -> VT:
+    def __getitem__(self, key: str, /) -> VT:
         try:
             folded = key.casefold()
         except AttributeError, TypeError:
@@ -319,15 +318,15 @@ class _CaseFoldMapping[VT, S: Mapping[str, object] = dict[str, VT] | frozendict[
         return _contains_folded(self._data, key)
 
     @overload
-    def get(self: _CaseFoldMapping[VT], key: str, /) -> VT | None: ...
+    def get(self, key: str, /) -> VT | None: ...
 
     @overload
-    def get(self: _CaseFoldMapping[VT], key: str, /, default: VT) -> VT: ...
+    def get(self, key: str, /, default: VT) -> VT: ...
 
     @overload
-    def get[T](self: _CaseFoldMapping[VT], key: str, /, default: T) -> VT | T: ...
+    def get[T](self, key: str, /, default: T) -> VT | T: ...
 
-    def get[T](self: _CaseFoldMapping[VT], key: str, /, default: T = None) -> VT | T:
+    def get[T](self, key: str, /, default: T = None) -> VT | T:
         try:
             key = key.casefold()
         except AttributeError, TypeError:
@@ -340,16 +339,16 @@ class _CaseFoldMapping[VT, S: Mapping[str, object] = dict[str, VT] | frozendict[
     def __len__(self) -> int:
         return len(self._data)
 
-    def __reversed__(self: _CaseFoldMapping[VT]) -> Iterator[str]:
+    def __reversed__(self) -> Iterator[str]:
         return reversed(self._data)
 
-    def keys(self: _CaseFoldMapping[VT]) -> _CaseFoldKeys[VT]:
+    def keys(self) -> _CaseFoldKeys[VT]:
         return _CaseFoldKeys(self)
 
-    def items(self: _CaseFoldMapping[VT]) -> ItemsView[str, VT]:
+    def items(self) -> ItemsView[str, VT]:
         return _CaseFoldItems(self)
 
-    def values(self: _CaseFoldMapping[VT]) -> _CaseFoldValues[VT]:
+    def values(self) -> _CaseFoldValues[VT]:
         return _CaseFoldValues(self)
 
 
