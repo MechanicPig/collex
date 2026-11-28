@@ -397,6 +397,23 @@ def test_mutable_case_fold_set_updates_without_rebinding() -> None:
     assert not members
 
 
+@pytest.mark.parametrize('values', [(), ('NEW',)])
+def test_case_fold_set_reinitialization_keeps_partial_results(values: tuple[str, ...]) -> None:
+    def broken() -> Iterator[str]:
+        yield from values
+        raise RuntimeError('broken iterator')
+
+    members = CaseFoldSet(['old'])
+    view = members.casefolded
+    with pytest.raises(RuntimeError, match='broken iterator'):
+        members.__init__(broken())
+
+    expected = {value.casefold() for value in values}
+    assert members.casefolded == view == expected
+    members.__init__(['RESET'])
+    assert members.casefolded == view == {'reset'}
+
+
 def test_case_fold_set_intersection_waits_to_iterate_later_operands() -> None:
     started: list[str] = []
 

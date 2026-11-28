@@ -218,7 +218,11 @@ class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
     """A mutable string set with Unicode case-folded membership checks."""
 
     def __init__(self, values: Iterable[str] = (), /) -> None:
-        self._data = set(_iter_folded(values))
+        folded = _iter_folded(values)
+        if hasattr(self, '_data'):
+            self._data.__init__(folded)
+        else:
+            self._data = set(folded)
 
     @property
     def casefolded(self) -> SetProxy[str]:
