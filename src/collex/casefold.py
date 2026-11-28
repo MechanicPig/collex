@@ -189,7 +189,7 @@ class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
         return result
 
     def _result(self, members: AbstractSet[str]) -> Self:
-        return type(self)._from_members(members)
+        return self._from_members(members)
 
     def add(self, value: str, /) -> None:
         self._values.add(_fold(value))
