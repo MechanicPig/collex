@@ -186,11 +186,10 @@ class _CaseFoldSet[S: set[str] | frozenset[str]](_CaseFoldSetOperations[S]):
 class FrozenCaseFoldSet(_CaseFoldSet[frozenset[str]]):
     """An immutable string set with Unicode case-folded membership checks."""
 
-    def __init__(self, values: Iterable[str] = (), /) -> None:
-        data = frozenset(_iter_folded(values))
-        if hasattr(self, '_data'):
-            raise AttributeError('FrozenCaseFoldSet is already initialized')
-        self._data = data
+    def __new__(cls, values: Iterable[str] = (), /) -> Self:
+        self = super().__new__(cls)
+        self._data = frozenset(_iter_folded(values))
+        return self
 
     @property
     def casefolded(self) -> frozenset[str]:
@@ -201,7 +200,7 @@ class FrozenCaseFoldSet(_CaseFoldSet[frozenset[str]]):
     def _from_storage(cls, storage: AbstractSet[str]) -> Self:
         if cls is not FrozenCaseFoldSet:
             return cls(storage)
-        result = cls.__new__(cls)
+        result = super().__new__(cls)
         result._data = frozenset(storage)
         return result
 
@@ -301,8 +300,7 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
         @property
         def _data(self) -> dict[str, VT] | frozendict[str, VT]: ...
 
-    @abstractmethod
-    def __init__(self, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> None: ...
+        def __new__(cls, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> Self: ...
 
     def __getitem__(self, key: str, /) -> VT:
         try:
@@ -457,16 +455,18 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT], MutableMapping[str, VT]):
 class FrozenCaseFoldDict[VT](_CaseFoldMapping[VT]):
     """An owned, read-only snapshot with Unicode case-folded key lookup."""
 
-    def __init__(self, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> None:
+    _data: frozendict[str, VT]  # pyright: ignore[reportIncompatibleMethodOverride]
+
+    def __new__(cls, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> Self:
+        self = super().__new__(cls)
         if isinstance(other, FrozenCaseFoldDict) and not kwargs:
             data = other._data
         else:
             normalized = CaseFoldDict(other, **kwargs)
             # Pyright 1.1.414 bundles a stale frozendict constructor stub.
             data = frozendict(normalized._data)  # noqa: SLF001  # pyright: ignore[reportCallIssue]
-        if hasattr(self, '_data'):
-            raise AttributeError('FrozenCaseFoldDict is already initialized')
-        self._data: frozendict[str, VT] = data
+        self._data = data
+        return self
 
     @property
     def casefolded(self) -> frozendict[str, VT]:
