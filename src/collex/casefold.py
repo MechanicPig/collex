@@ -224,8 +224,8 @@ class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
         return self
 
     def __init__(self, values: Iterable[str] = (), /) -> None:
-        self._data.clear()
-        self._data.update(_iter_folded(values))
+        self.clear()
+        self.update(values)
 
     @property
     def casefolded(self) -> SetProxy[str]:

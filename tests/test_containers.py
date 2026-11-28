@@ -1,5 +1,5 @@
 import operator
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
 import pytest
@@ -414,6 +414,23 @@ def test_mutable_case_fold_set_updates_without_rebinding() -> None:
     assert members.pop() == 'summit'
     members.clear()
     assert not members
+
+
+def test_case_fold_set_initialization_calls_subclass_methods() -> None:
+    calls: list[str] = []
+
+    class TracedSet(CaseFoldSet):
+        def clear(self) -> None:
+            calls.append('clear')
+            super().clear()
+
+        def update(self, *others: Iterable[str]) -> None:
+            calls.append('update')
+            super().update(*others)
+
+    members = TracedSet(['Straße'])
+    assert calls == ['clear', 'update']
+    assert members.casefolded == {'strasse'}
 
 
 @pytest.mark.parametrize('values', [(), ('NEW',)])
