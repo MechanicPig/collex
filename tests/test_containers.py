@@ -101,10 +101,11 @@ def test_identity_dict_declines_reflected_union(
     native = {a: 1}
     left = factory(native)
     values = IdentityDict({b: 2})
-    assert values.__ror__(left) is NotImplemented
-    assert values.__ror__(IdentityDict(native)) is NotImplemented
+    reflected_union = getattr(values, '__ror__')
+    assert reflected_union(left) is NotImplemented
+    assert reflected_union(IdentityDict(native)) is NotImplemented
     with pytest.raises(TypeError):
-        _ = left | values
+        _ = left | values  # pyright: ignore[reportOperatorIssue]
     assert list((values | native).items()) == [(b, 2), (a, 1)]
 
 

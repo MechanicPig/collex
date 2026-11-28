@@ -124,12 +124,13 @@ def test_identity_set_declines_reflected_union(factory: Callable[[list[object]],
     a, b = object(), object()
     left = factory([a])
     right = IdentitySet([b])
-    assert right.__ror__(left) is NotImplemented
-    assert right.__ror__(IdentitySet([a])) is NotImplemented
+    reflected_union = getattr(right, '__ror__')
+    assert reflected_union(left) is NotImplemented
+    assert reflected_union(IdentitySet([a])) is NotImplemented
     with pytest.raises(TypeError):
-        left = left | right
+        _ = left | right  # pyright: ignore[reportOperatorIssue]
     with pytest.raises(TypeError):
-        left |= right
+        left |= right  # pyright: ignore[reportOperatorIssue]
     assert left == factory([a])
 
 
