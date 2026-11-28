@@ -120,7 +120,7 @@ class _CaseFoldSetOperations[S: _SetStorage](AbstractSet[str]):
 class _CaseFoldSet[S: set[str] | frozenset[str]](_CaseFoldSetOperations[S]):
     @classmethod
     @abstractmethod
-    def _from_storage(cls, members: AbstractSet[str]) -> Self: ...
+    def _from_storage(cls, storage: AbstractSet[str]) -> Self: ...
 
     def __contains__(self, value: object, /) -> bool:
         return _contains_folded(self._data, value)
@@ -211,11 +211,11 @@ class FrozenCaseFoldSet(_FrozenData, _CaseFoldSet[frozenset[str]]):
         return self._data
 
     @classmethod
-    def _from_storage(cls, members: AbstractSet[str]) -> Self:
+    def _from_storage(cls, storage: AbstractSet[str]) -> Self:
         if cls is not FrozenCaseFoldSet:
-            return cls(members)
+            return cls(storage)
         result = cls.__new__(cls)
-        result._data = frozenset(members)
+        result._data = frozenset(storage)
         return result
 
     def __hash__(self, /) -> int:
@@ -240,11 +240,11 @@ class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
         return SetProxy(self._data)
 
     @classmethod
-    def _from_storage(cls, members: AbstractSet[str]) -> Self:
+    def _from_storage(cls, storage: AbstractSet[str]) -> Self:
         if cls is not CaseFoldSet:
-            return cls(members)
+            return cls(storage)
         result = cls.__new__(cls)
-        result._data = members if type(members) is set else set(members)
+        result._data = storage if type(storage) is set else set(storage)
         return result
 
     def add(self, value: str, /) -> None:
@@ -521,8 +521,8 @@ class FrozenCaseFoldDict[VT](_CaseFoldMapping[VT]):
 class _CaseFoldKeysOperations(_CaseFoldSetOperations[KeysView[str]]):
     __slots__ = ()
 
-    def _result(self, members: AbstractSet[str]) -> CaseFoldSet:
-        return CaseFoldSet._from_storage(members)  # noqa: SLF001
+    def _result(self, storage: AbstractSet[str]) -> CaseFoldSet:
+        return CaseFoldSet._from_storage(storage)  # noqa: SLF001
 
     def __or__(self, other: Iterable[object], /) -> CaseFoldSet:
         if not isinstance(other, Iterable):
