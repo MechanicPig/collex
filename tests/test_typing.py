@@ -1,4 +1,4 @@
-from collections.abc import Iterator, Sequence, Set as AbstractSet
+from collections.abc import Iterator, Sequence
 from typing import assert_type
 
 from collex import (
@@ -36,9 +36,9 @@ def test_type_inference() -> None:
     assert_type(reversed(sequence), Iterator[int])
 
     proxy = SetProxy({1, 2})
-    assert_type(proxy & {1, 3}, AbstractSet[int])
-    assert_type(proxy | {'first'}, AbstractSet[int | str])
-    assert_type({'first'} | proxy, AbstractSet[str | int])
+    assert_type(proxy & {1, 3}, set[int] | frozenset[int] | IdentitySet[int])
+    assert_type(proxy | {'first'}, set[int | str] | frozenset[int | str] | IdentitySet[int | str])
+    assert_type({'first'} | proxy, set[str | int] | frozenset[str | int] | IdentitySet[str | int])
 
     members = IdentitySet([key])
     assert_type(members.pop(), list[int])

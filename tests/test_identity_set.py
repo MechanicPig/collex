@@ -112,11 +112,25 @@ def test_identity_set_inplace_operators_return_the_receiver() -> None:
 def test_identity_set_interoperates_with_set_operands_and_proxy() -> None:
     a, b = object(), object()
     values = IdentitySet([a])
-    assert {b} | values == IdentitySet([b, a])
+    assert values | {b} == IdentitySet([a, b])
     assert {b} - values == IdentitySet([b])
     assert values <= {a, b}
     assert values != {a}
     assert (SetProxy(values) | {b}) == IdentitySet([a, b])
+
+
+@pytest.mark.parametrize('factory', [set, frozenset])
+def test_identity_set_declines_reflected_union(factory: Callable[[list[object]], object]) -> None:
+    a, b = object(), object()
+    left = factory([a])
+    right = IdentitySet([b])
+    assert right.__ror__(left) is NotImplemented
+    assert right.__ror__(IdentitySet([a])) is NotImplemented
+    with pytest.raises(TypeError):
+        left = left | right
+    with pytest.raises(TypeError):
+        left |= right
+    assert left == factory([a])
 
 
 def test_identity_set_copy_and_pickle_support_self_membership() -> None:

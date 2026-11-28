@@ -1214,7 +1214,17 @@ set_difference_update(IdentitySetObject *self, PyObject *args)
 static PyObject *
 set_union_operator(PyObject *left, PyObject *right)
 {
+    /* The binary slot also runs for reflected calls with the native set first. */
+    if (!is_identity_set(left)) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
     return set_binary(left, right, SET_UNION, 0);
+}
+
+static PyObject *
+set_reflected_union(PyObject *self, PyObject *other)
+{
+    Py_RETURN_NOTIMPLEMENTED;
 }
 
 static PyObject *
@@ -1262,6 +1272,7 @@ set_symmetric_difference_operator_inplace(PyObject *left, PyObject *right)
 static PyMethodDef set_methods[] = {
     {"__class_getitem__", Py_GenericAlias, METH_O | METH_CLASS, NULL},
     {"__reduce__", set_reduce, METH_NOARGS, NULL},
+    {"__ror__", set_reflected_union, METH_O | METH_COEXIST, NULL},
     {"__setstate__", set_setstate, METH_O, NULL},
     {"__sizeof__", set_table_sizeof, METH_NOARGS, "Size of the object and its table."},
     {"add", (PyCFunction)set_add, METH_O, "Add an object by identity."},
