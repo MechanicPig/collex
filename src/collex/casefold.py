@@ -284,8 +284,6 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
         return self._storage == _unwrap_mapping(other)
 
     def __contains__(self, key: object, /) -> bool:
-        if type(self) is not FrozenCaseFoldDict and isinstance(self, FrozenCaseFoldDict):
-            return super().__contains__(key)
         return _contains_folded(self._storage, key)
 
     @overload
@@ -298,8 +296,6 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
     def get[T](self, key: str, /, default: T) -> VT | T: ...
 
     def get[T](self, key: str, /, default: T = None) -> VT | T:
-        if type(self) is not FrozenCaseFoldDict and isinstance(self, FrozenCaseFoldDict):
-            return super().get(key, default)
         try:
             key = key.casefold()
         except AttributeError, TypeError:
