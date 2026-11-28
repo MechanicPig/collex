@@ -181,7 +181,7 @@ class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
         self._data = set(_iter_folded(values))
 
     @classmethod
-    def _from_members(cls, members: AbstractSet[str]) -> Self:
+    def _from_storage(cls, members: AbstractSet[str]) -> Self:
         if cls is not CaseFoldSet:
             return cls(members)
         result = cls.__new__(cls)
@@ -189,7 +189,7 @@ class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
         return result
 
     def _result(self, members: AbstractSet[str]) -> Self:
-        return self._from_members(members)
+        return self._from_storage(members)
 
     def add(self, value: str, /) -> None:
         self._data.add(_fold(value))
@@ -445,7 +445,7 @@ class _CaseFoldKeysOperations(_CaseFoldSetOperations):
     __slots__ = ()
 
     def _result(self, members: AbstractSet[str]) -> CaseFoldSet:
-        return CaseFoldSet._from_members(members)  # noqa: SLF001
+        return CaseFoldSet._from_storage(members)  # noqa: SLF001
 
     def __or__(self, other: Iterable[object], /) -> CaseFoldSet:
         if not isinstance(other, Iterable):
