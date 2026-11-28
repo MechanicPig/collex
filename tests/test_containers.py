@@ -5,6 +5,7 @@ import pytest
 
 from collex import (
     CaseFoldDict,
+    CaseFoldSet,
     FrozenCaseFoldDict,
     FrozenCaseFoldSet,
     IdentityDict,
@@ -206,3 +207,74 @@ def test_frozen_case_fold_set() -> None:
     assert repr(FrozenCaseFoldSet({'frozenset'})) == "FrozenCaseFoldSet({'frozenset'})"
     with pytest.raises(TypeError, match='not case-foldable'):
         FrozenCaseFoldSet([1])  # type: ignore[list-item]
+
+
+@pytest.mark.parametrize('factory', [CaseFoldSet, FrozenCaseFoldSet])
+def test_case_fold_set_comparisons_and_algebra(
+    factory: Callable[[list[str]], CaseFoldSet | FrozenCaseFoldSet],
+) -> None:
+    members = factory(['Straße', 'Everest'])
+    assert members == {'strasse', 'everest'}
+    assert {'strasse', 'everest'} == members
+    assert members != {'STRASSE', 'EVEREST'}
+    assert members > {'everest'}
+    assert members < {'strasse', 'everest', 'celeste'}
+    assert members.isdisjoint([None, 'Celeste'])
+    assert not members.isdisjoint(['STRASSE'])
+    assert members.issubset(['STRASSE', 'EVEREST', 'Celeste'])
+    assert members.issuperset(['STRASSE'])
+
+    results = [
+        (members | {'EVEREST', 'Celeste'}, {'strasse', 'everest', 'celeste'}),
+        ({'EVEREST', 'Celeste'} | members, {'strasse', 'everest', 'celeste'}),
+        (members & {'STRASSE'}, {'strasse'}),
+        ({'STRASSE'} & members, {'strasse'}),
+        (members - {'STRASSE'}, {'everest'}),
+        ({'STRASSE', 'Celeste'} - members, {'celeste'}),
+        (members ^ {'STRASSE', 'Celeste'}, {'everest', 'celeste'}),
+        ({'STRASSE', 'Celeste'} ^ members, {'everest', 'celeste'}),
+    ]
+    for result, expected in results:
+        assert type(result) is type(members)
+        assert result == expected
+
+
+def test_mutable_case_fold_set_updates_without_rebinding() -> None:
+    members = CaseFoldSet(['Straße'])
+    alias = members
+    members.add('EVEREST')
+    members.update(['strasse'], FrozenCaseFoldSet(['Celeste']))
+    members |= {'MOUNTAIN'}
+    members &= {'STRASSE', 'EVEREST', 'MOUNTAIN'}
+    members -= {'Mountain'}
+    members ^= {'STRASSE', 'SUMMIT'}
+    members.discard('missing')
+    assert members is alias
+    assert members == {'everest', 'summit'}
+    members.remove('EVEREST')
+    assert members.copy() == members
+    assert members.pop() == 'summit'
+    members.clear()
+    assert not members
+
+
+@pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
+def test_case_fold_key_view_results_keep_folded_membership(
+    factory: Callable[[dict[str, int]], CaseFoldDict[int] | FrozenCaseFoldDict[int]],
+) -> None:
+    keys = factory({'Straße': 1, 'EVEREST': 2}).keys()
+    assert keys == {'strasse', 'everest'}
+    assert keys != {'STRASSE', 'EVEREST'}
+    assert not keys.isdisjoint(['STRASSE'])
+
+    answers = [
+        (keys | {'STRASSE', 'Celeste'}, {'strasse', 'everest', 'celeste'}),
+        (keys & {'STRASSE'}, {'strasse'}),
+        (keys - {'STRASSE'}, {'everest'}),
+        ({'STRASSE', 'Celeste'} - keys, {'celeste'}),
+        (keys ^ {'STRASSE', 'Celeste'}, {'everest', 'celeste'}),
+    ]
+    for result, expected in answers:
+        assert isinstance(result, CaseFoldSet)
+        assert result == expected
+        assert all(key.upper() in result for key in expected)

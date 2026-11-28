@@ -3,7 +3,9 @@ from typing import assert_type
 
 from collex import (
     CaseFoldDict,
+    CaseFoldSet,
     FrozenCaseFoldDict,
+    FrozenCaseFoldSet,
     IdentityDict,
     IdentitySet,
     KeyedDict,
@@ -32,6 +34,8 @@ def test_type_inference() -> None:
     assert_type(identity[key], str)
     assert_type(CaseFoldDict({'first': 1}).items(), ItemsView[str, int])
     assert_type(FrozenCaseFoldDict({'first': 1}).keys(), KeysView[str])
+    assert_type(CaseFoldSet(['first']) | {'FIRST'}, CaseFoldSet)
+    assert_type(FrozenCaseFoldSet(['first']).intersection(['FIRST']), FrozenCaseFoldSet)
     assert_type(KeyedDict([1], key=str).values(), ValuesView[int])
 
     sequence = SequenceProxy([1, 2])

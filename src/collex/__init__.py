@@ -1,6 +1,7 @@
 from ._ordered import OrderedDict as OrderedDict  # pyright: ignore[reportMissingModuleSource]
 from .casefold import (
     CaseFoldDict as CaseFoldDict,
+    CaseFoldSet as CaseFoldSet,
     FrozenCaseFoldDict as FrozenCaseFoldDict,
     FrozenCaseFoldSet as FrozenCaseFoldSet,
 )

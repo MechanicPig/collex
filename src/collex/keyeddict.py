@@ -74,7 +74,7 @@ class KeyedDict[KT, VT](Mapping[KT, VT]):
         if isinstance(other, KeyedDict):
             # Compare native storage without allocating temporary mappings.
             return self._data == other._data
-        if isinstance(other, dict):
+        if isinstance(other, dict) or type(other) is frozendict:
             return self._data == other
         if isinstance(other, Mapping):
             return self._data == dict(other.items())
