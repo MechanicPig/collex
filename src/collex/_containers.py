@@ -359,7 +359,7 @@ class FrozenCaseFoldDict[VT](Mapping[str, VT]):
     __slots__ = ('_data',)
     _data: frozendict[str, VT]
 
-    def __init__(self, entries: Mapping[str, VT], /) -> None:
+    def __init__(self, entries: Mapping[str, VT] = frozendict(), /) -> None:
         # Pyright 1.1.414 bundles a stale frozendict constructor stub.
         self._data = frozendict({key.casefold(): value for key, value in entries.items()})  # pyright: ignore[reportCallIssue]
 
@@ -368,10 +368,6 @@ class FrozenCaseFoldDict[VT](Mapping[str, VT]):
 
     def __setstate__(self, state: list[frozendict[str, VT]], /) -> None:
         (self._data,) = state
-
-    @recursive_repr()
-    def __repr__(self) -> str:
-        return f'{type(self).__name__}({self._data!r})'
 
     def __getitem__(self, key: str, /) -> VT:
         try:
@@ -397,6 +393,10 @@ class FrozenCaseFoldDict[VT](Mapping[str, VT]):
 
     def values(self) -> ValuesView[VT]:
         return self._data.values()
+
+    @recursive_repr()
+    def __repr__(self) -> str:
+        return f'{type(self).__name__}{repr(self._data).removeprefix("frozendict")}'
 
 
 type _CaseFoldMapping[V] = CaseFoldDict[V] | FrozenCaseFoldDict[V]
