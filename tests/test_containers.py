@@ -197,6 +197,17 @@ def test_frozen_case_fold_dict_accepts_case_fold_dict_constructor_inputs() -> No
     assert snapshot['everest'] == 5
 
 
+def test_frozen_case_fold_dict_subclass_lookup_is_used_by_get_and_contains() -> None:
+    class WithExtraKey(FrozenCaseFoldDict[int]):
+        def __getitem__(self, key: str, /) -> int:
+            return 2 if key == 'extra' else super().__getitem__(key)
+
+    mapping = WithExtraKey({'a': 1})
+    assert mapping.get('extra') == 2
+    assert 'extra' in mapping
+    assert mapping.get('A') == 1
+
+
 def test_frozen_case_fold_set() -> None:
     values = FrozenCaseFoldSet({'Straße', 'Everest'})
 

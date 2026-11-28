@@ -252,19 +252,11 @@ class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
         return f'{type(self).__name__}({values})'
 
 
-class CaseFoldDict[VT](MutableMapping[str, VT]):
-    """A mapping whose keys support Unicode case-folded lookups."""
+class _CaseFoldMapping[VT](Mapping[str, VT]):
+    if TYPE_CHECKING:
 
-    def __init__(self, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> None:
-        self._data: dict[str, VT] = {}
-        self.update(other, **kwargs)
-
-    def __contains__(self, key: object, /) -> bool:
-        try:
-            key = cast(_CaseFoldable[object], key).casefold()
-        except AttributeError, TypeError:
-            return False
-        return key in self._data
+        @property
+        def _data(self) -> dict[str, VT] | frozendict[str, VT]: ...
 
     def __getitem__(self, key: str, /) -> VT:
         try:
@@ -274,9 +266,68 @@ class CaseFoldDict[VT](MutableMapping[str, VT]):
         return self._data[key]
 
     def __eq__(self, other: object, /) -> bool:
-        if type(self) is not CaseFoldDict:
+        if type(self) is not CaseFoldDict and type(self) is not FrozenCaseFoldDict:
             return super().__eq__(other)
-        return _mapping_equal(self._data, other)
+        if type(other) is CaseFoldDict or type(other) is FrozenCaseFoldDict:
+            return self._data == other._data  # noqa: SLF001
+        if type(other) is dict or type(other) is frozendict:
+            return self._data == other
+        if isinstance(other, Mapping):
+            return self._data == dict(other.items())
+        return NotImplemented
+
+    def __contains__(self, key: object, /) -> bool:
+        if type(self) is not FrozenCaseFoldDict and isinstance(self, FrozenCaseFoldDict):
+            return super().__contains__(key)
+        try:
+            key = cast(_CaseFoldable[object], key).casefold()
+        except AttributeError, TypeError:
+            return False
+        return key in self._data
+
+    @overload
+    def get(self, key: str, /) -> VT | None: ...
+
+    @overload
+    def get(self, key: str, /, default: VT) -> VT: ...
+
+    @overload
+    def get[T](self, key: str, /, default: T) -> VT | T: ...
+
+    def get[T](self, key: str, /, default: T = None) -> VT | T:
+        if type(self) is not FrozenCaseFoldDict and isinstance(self, FrozenCaseFoldDict):
+            return super().get(key, default)
+        try:
+            key = key.casefold()
+        except AttributeError, TypeError:
+            return default
+        return self._data.get(key, default)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._data)
+
+    def __len__(self) -> int:
+        return len(self._data)
+
+    def __reversed__(self) -> Iterator[str]:
+        return reversed(self._data)
+
+    def keys(self) -> KeysView[str]:
+        return _CaseFoldKeys(self)
+
+    def items(self) -> ItemsView[str, VT]:
+        return _CaseFoldItems(self)
+
+    def values(self) -> ValuesView[VT]:
+        return self._data.values()
+
+
+class CaseFoldDict[VT](_CaseFoldMapping[VT], MutableMapping[str, VT]):
+    """A mapping whose keys support Unicode case-folded lookups."""
+
+    def __init__(self, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> None:
+        self._data: dict[str, VT] = {}
+        self.update(other, **kwargs)
 
     def __setitem__(self, key: str, value: VT, /) -> None:
         try:
@@ -291,22 +342,6 @@ class CaseFoldDict[VT](MutableMapping[str, VT]):
         except AttributeError, TypeError:
             raise KeyError(key) from None
         del self._data[key]
-
-    @overload
-    def get(self, key: str, /) -> VT | None: ...
-
-    @overload
-    def get(self, key: str, /, default: VT) -> VT: ...
-
-    @overload
-    def get[T](self, key: str, /, default: T) -> VT | T: ...
-
-    def get[T](self, key: str, /, default: T = None) -> VT | T:
-        try:
-            key = key.casefold()
-        except AttributeError, TypeError:
-            return default
-        return self._data.get(key, default)
 
     def update(self, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> None:
         if isinstance(other, CaseFoldDict):
@@ -350,18 +385,6 @@ class CaseFoldDict[VT](MutableMapping[str, VT]):
             return self._data.pop(key)
         return self._data.pop(key, default)
 
-    def __reversed__(self) -> Iterator[str]:
-        return reversed(self._data)
-
-    def keys(self) -> KeysView[str]:
-        return _CaseFoldKeys(self)
-
-    def items(self) -> ItemsView[str, VT]:
-        return _CaseFoldItems(self)
-
-    def values(self) -> ValuesView[VT]:
-        return self._data.values()
-
     def popitem(self, /) -> tuple[str, VT]:
         return self._data.popitem()
 
@@ -393,98 +416,22 @@ class CaseFoldDict[VT](MutableMapping[str, VT]):
     def fromkeys(cls, iterable: Iterable[str], value: VT = None, /) -> Self:
         return cls(zip(iterable, repeat(value)))
 
-    def __len__(self, /) -> int:
-        return len(self._data)
-
-    def __iter__(self, /) -> Iterator[str]:
-        return iter(self._data)
-
     @recursive_repr()
     def __repr__(self) -> str:
         return f'{type(self).__name__}({self._data!r})'
 
 
-class FrozenCaseFoldDict[VT](Mapping[str, VT]):
+class FrozenCaseFoldDict[VT](_CaseFoldMapping[VT]):
     """An owned, read-only snapshot with Unicode case-folded key lookup."""
 
     def __init__(self, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> None:
         normalized = CaseFoldDict(other, **kwargs)
         # Pyright 1.1.414 bundles a stale frozendict constructor stub.
-        self._data = frozendict(normalized._data)  # noqa: SLF001  # pyright: ignore[reportCallIssue]
-
-    def __getitem__(self, key: str, /) -> VT:
-        try:
-            key = key.casefold()
-        except AttributeError, TypeError:
-            raise KeyError(key) from None
-        return self._data[key]
-
-    def __eq__(self, other: object, /) -> bool:
-        if type(self) is not FrozenCaseFoldDict:
-            return super().__eq__(other)
-        return _mapping_equal(self._data, other)
-
-    def __contains__(self, key: object, /) -> bool:
-        if type(self) is not FrozenCaseFoldDict:
-            return super().__contains__(key)
-        try:
-            key = cast(_CaseFoldable[object], key).casefold()
-        except AttributeError, TypeError:
-            return False
-        return key in self._data
-
-    @overload
-    def get(self, key: str, /) -> VT | None: ...
-
-    @overload
-    def get(self, key: str, /, default: VT) -> VT: ...
-
-    @overload
-    def get[T](self, key: str, /, default: T) -> VT | T: ...
-
-    def get[T](self, key: str, /, default: T = None) -> VT | T:
-        if type(self) is not FrozenCaseFoldDict:
-            return super().get(key, default)
-        try:
-            key = key.casefold()
-        except AttributeError, TypeError:
-            return default
-        return self._data.get(key, default)
-
-    def __iter__(self) -> Iterator[str]:
-        return iter(self._data)
-
-    def __len__(self) -> int:
-        return len(self._data)
-
-    def __reversed__(self) -> Iterator[str]:
-        return reversed(self._data)
-
-    def keys(self) -> KeysView[str]:
-        return _CaseFoldKeys(self)
-
-    def items(self) -> ItemsView[str, VT]:
-        return _CaseFoldItems(self)
-
-    def values(self) -> ValuesView[VT]:
-        return self._data.values()
+        self._data: frozendict[str, VT] = frozendict(normalized._data)  # noqa: SLF001  # pyright: ignore[reportCallIssue]
 
     @recursive_repr()
     def __repr__(self) -> str:
         return f'{type(self).__name__}{repr(self._data).removeprefix("frozendict")}'
-
-
-type _CaseFoldMapping[V] = CaseFoldDict[V] | FrozenCaseFoldDict[V]
-
-
-def _mapping_equal(values: Mapping[str, object], other: object) -> bool:
-    if type(other) is CaseFoldDict or type(other) is FrozenCaseFoldDict:
-        return values == other._data  # noqa: SLF001
-    if type(other) is dict or type(other) is frozendict:
-        return values == other
-    if isinstance(other, Mapping):
-        return values == dict(other.items())
-    return NotImplemented
 
 
 class _CaseFoldKeysOperations(_CaseFoldSetOperations):
