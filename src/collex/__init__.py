@@ -16,9 +16,7 @@ from ._containers import (
 from ._identity import IdentityDict as IdentityDict
 from ._identity import IdentitySet as IdentitySet
 from ._ordered import OrderedDict as OrderedDict  # pyright: ignore[reportMissingModuleSource]
-from .proxy import MappingProxy as MappingProxy
-from .proxy import SequenceProxy as SequenceProxy
-from .proxy import SetProxy as SetProxy
+from .proxy import MappingProxy, SequenceProxy, SetProxy
 
 __all__ = [
     'CaseFoldDict',
