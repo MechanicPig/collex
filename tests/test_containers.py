@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import pytest
@@ -90,6 +91,35 @@ def test_identity_dict_update_accepts_keys_protocol_and_keywords() -> None:
     assert list(values.items()) == [('key', 3), ('extra', 4)]
     values.update(last=5)
     assert list(values.values()) == [3, 4, 5]
+
+
+@pytest.mark.parametrize('factory', [dict, frozendict])
+def test_identity_dict_declines_reflected_union(
+    factory: Callable[[dict[object, int]], object],
+) -> None:
+    a, b = object(), object()
+    native = {a: 1}
+    left = factory(native)
+    values = IdentityDict({b: 2})
+    assert values.__ror__(left) is NotImplemented
+    assert values.__ror__(IdentityDict(native)) is NotImplemented
+    with pytest.raises(TypeError):
+        _ = left | values
+    assert list((values | native).items()) == [(b, 2), (a, 1)]
+
+
+def test_dict_inplace_union_uses_native_key_equality() -> None:
+    @dataclass(frozen=True)
+    class Key:
+        value: int
+
+    a, b = Key(1), Key(1)
+    native = {a: 1}
+    alias = native
+    native |= IdentityDict({b: 2})
+    assert native is alias
+    assert list(native.items()) == [(a, 2)]
+    assert next(iter(native)) is a
 
 
 class CaseFoldableKey:

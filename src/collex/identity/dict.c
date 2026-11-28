@@ -873,18 +873,22 @@ identity_values(IdentityDictObject *self, PyObject *ignored)
 static PyObject *
 identity_or(PyObject *left, PyObject *right)
 {
-    int left_identity = PyObject_TypeCheck(left, &IdentityDictType);
-    int right_identity = PyObject_TypeCheck(right, &IdentityDictType);
-    if (!(left_identity || PyAnyDict_Check(left)) ||
-        !(right_identity || PyAnyDict_Check(right))) {
+    /* The binary slot also runs for reflected calls with the native dict first. */
+    if (!PyObject_TypeCheck(left, &IdentityDictType) ||
+        !(PyObject_TypeCheck(right, &IdentityDictType) || PyAnyDict_Check(right))) {
         Py_RETURN_NOTIMPLEMENTED;
     }
-    PyTypeObject *type = Py_TYPE(left_identity ? left : right);
-    PyObject *result = PyObject_CallOneArg((PyObject *)type, left);
+    PyObject *result = PyObject_CallOneArg((PyObject *)Py_TYPE(left), left);
     if (result != NULL && update_from_object(result, right) < 0) {
         Py_CLEAR(result);
     }
     return result;
+}
+
+static PyObject *
+identity_reflected_union(PyObject *self, PyObject *other)
+{
+    Py_RETURN_NOTIMPLEMENTED;
 }
 
 static PyObject *
@@ -913,6 +917,7 @@ static PyMethodDef identity_methods[] = {
     {"__reduce__", (PyCFunction)identity_reduce, METH_NOARGS, NULL},
     {"__sizeof__", identity_table_sizeof, METH_NOARGS, "Size of the object and its table in memory."},
     {"__reversed__", (PyCFunction)identity_reversed, METH_NOARGS, NULL},
+    {"__ror__", identity_reflected_union, METH_O | METH_COEXIST, NULL},
     {"clear", identity_clear_method, METH_NOARGS, NULL},
     {"copy", identity_copy, METH_NOARGS, NULL},
     {"fromkeys", identity_fromkeys, METH_VARARGS | METH_CLASS, NULL},
