@@ -24,7 +24,7 @@ _MISSING = sentinel('_MISSING')
 
 type _Item[T] = tuple[str, T]
 type _UpdateSource[T] = SupportsKeysAndGetItem[str, T] | Iterable[_Item[T]]
-type _FoldedMembers = set[str] | frozenset[str] | KeysView[str]
+type _SetStorage = set[str] | frozenset[str] | KeysView[str]
 
 
 class _CaseFoldable[T](Protocol):
@@ -49,7 +49,7 @@ def _iter_folded(values: Iterable[str]) -> Iterable[str]:
     return generator()
 
 
-def _folded(values: Iterable[str]) -> _FoldedMembers:
+def _folded(values: Iterable[str]) -> _SetStorage:
     if isinstance(values, _CaseFoldSetOperations):
         return values._storage
     return set(map(_fold, values))
@@ -64,7 +64,7 @@ class _CaseFoldSetOperations(AbstractSet[str]):
 
     @property
     @abstractmethod
-    def _storage(self) -> _FoldedMembers: ...
+    def _storage(self) -> _SetStorage: ...
 
     def __eq__(self, other: object, /) -> bool:
         if isinstance(other, _CaseFoldSetOperations):
@@ -96,7 +96,7 @@ class _CaseFoldSet[S: set[str] | frozenset[str]](_CaseFoldSetOperations):
     def _result(self, members: AbstractSet[str]) -> Self: ...
 
     @property
-    def _storage(self) -> _FoldedMembers:
+    def _storage(self) -> _SetStorage:
         return self._data
 
     def __contains__(self, value: object, /) -> bool:
@@ -270,15 +270,9 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
         return self._storage[key]
 
     def __eq__(self, other: object, /) -> bool:
-        if type(self) is not CaseFoldDict and type(self) is not FrozenCaseFoldDict:
-            return super().__eq__(other)
-        if type(other) is CaseFoldDict or type(other) is FrozenCaseFoldDict:
-            return self._storage == other._storage  # noqa: SLF001
-        if type(other) is dict or type(other) is frozendict:
-            return self._storage == other
-        if isinstance(other, Mapping):
-            return self._storage == dict(other.items())
-        return NotImplemented
+        if isinstance(other, _CaseFoldMapping):
+            other = other._storage
+        return self._storage == other
 
     def __contains__(self, key: object, /) -> bool:
         if type(self) is not FrozenCaseFoldDict and isinstance(self, FrozenCaseFoldDict):
@@ -504,7 +498,7 @@ class _CaseFoldKeys[V](_CaseFoldKeysOperations, KeysView[str]):
         super().__init__(mapping)
 
     @property
-    def _storage(self) -> _FoldedMembers:
+    def _storage(self) -> _SetStorage:
         mapping = self._mapping
         if type(mapping) is CaseFoldDict or type(mapping) is FrozenCaseFoldDict:
             return mapping._data.keys()  # noqa: SLF001

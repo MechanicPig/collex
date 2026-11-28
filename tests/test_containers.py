@@ -1,4 +1,5 @@
 import operator
+from collections import UserDict
 from collections.abc import Callable, Iterator, Set as AbstractSet
 from dataclasses import dataclass
 
@@ -206,6 +207,27 @@ def test_frozen_case_fold_dict_subclass_lookup_is_used_by_get_and_contains() -> 
     assert mapping.get('extra') == 2
     assert 'extra' in mapping
     assert mapping.get('A') == 1
+
+
+@pytest.mark.parametrize(
+    ('factory', 'storage_type'),
+    [(CaseFoldDict, dict), (FrozenCaseFoldDict, frozendict)],
+)
+def test_case_fold_dict_comparison_passes_storage_to_other_mapping(
+    factory: Callable[[dict[str, int]], CaseFoldDict[int] | FrozenCaseFoldDict[int]],
+    storage_type: type,
+) -> None:
+    seen: list[object] = []
+
+    class OtherMapping(UserDict[str, int]):
+        def __eq__(self, other: object, /) -> bool:
+            seen.append(other)
+            return False
+
+    mapping = factory({'Straße': 1})
+    assert not mapping == OtherMapping({'strasse': 1})
+    assert len(seen) == 1 and type(seen[0]) is storage_type
+    assert seen[0] == {'strasse': 1}
 
 
 def test_frozen_case_fold_set() -> None:
