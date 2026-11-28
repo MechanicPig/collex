@@ -41,25 +41,25 @@ typedef struct {
 } IdentityDictObject;
 
 static inline size_t
-identity_index_bytes(const IdentityDictKeysObject *keys)
+iddict_index_bytes(const IdentityDictKeysObject *keys)
 {
     return (size_t)1 << keys->dk_log2_index_bytes;
 }
 
 static inline IdentityEntry *
-identity_entries(IdentityDictKeysObject *keys)
+iddict_entries(IdentityDictKeysObject *keys)
 {
-    return (IdentityEntry *)(keys->dk_indices + identity_index_bytes(keys));
+    return (IdentityEntry *)(keys->dk_indices + iddict_index_bytes(keys));
 }
 
-PyObject *identity_value_ref(IdentityDictObject *, PyObject *);
-IdentityDictObject *identity_copy_exact(IdentityDictObject *);
-int identity_remove(IdentityDictObject *, PyObject *);
+PyObject *iddict_value_ref(IdentityDictObject *, PyObject *);
+IdentityDictObject *iddict_copy_exact(IdentityDictObject *);
+int iddict_remove(IdentityDictObject *, PyObject *);
 
-enum identity_view_kind { IDENTITY_KEYS, IDENTITY_ITEMS, IDENTITY_VALUES };
+enum iddict_view_kind { IDENTITY_KEYS, IDENTITY_ITEMS, IDENTITY_VALUES };
 
-PyObject *identity_view_new(IdentityDictObject *, enum identity_view_kind);
-PyObject *identity_iter_new(IdentityDictObject *, enum identity_view_kind, int);
-int identity_views_ready(PyObject *);
+PyObject *iddict_view_new(IdentityDictObject *, enum iddict_view_kind);
+PyObject *iddict_iter_new(IdentityDictObject *, enum iddict_view_kind, int);
+int iddict_views_ready(PyObject *);
 
 #endif
