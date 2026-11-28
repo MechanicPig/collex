@@ -11,6 +11,7 @@ import pytest
 from collex import (
     CaseFoldDict,
     FrozenCaseFoldDict,
+    FrozenCaseFoldSet,
     IdentityDict,
     IdentitySet,
     KeyedOrderedDict,
@@ -49,6 +50,14 @@ def test_ordered_dict_checks_anchors_and_duplicate_keys() -> None:
         mapping.insert_before(key, key, 4)
     assert error.value.args == (key,)
     assert list(mapping.items()) == [(key, 3)]
+
+
+def test_ordered_dict_repr_follows_linked_order() -> None:
+    mapping: OrderedDict[str, object] = OrderedDict(a=1, b=2, c=3)
+    mapping.move_before('c', 'a')
+    assert repr(mapping) == "OrderedDict({'c': 3, 'a': 1, 'b': 2})"
+    mapping['a'] = mapping
+    assert repr(mapping) == "OrderedDict({'c': 3, 'a': ..., 'b': 2})"
 
 
 def test_ordered_iterator_checks_structural_mutations() -> None:
@@ -97,7 +106,7 @@ def test_ordered_mapping_construction_and_pickle() -> None:
 
 def test_casefold_dictionary_views_are_live() -> None:
     mapping = CaseFoldDict({'Straße': 4})
-    keys, items = mapping.keys(), mapping.items()
+    keys, items, values = mapping.keys(), mapping.items(), mapping.values()
     assert 'STRASSE' in keys
     assert ('Straße', 4) in items
     assert ('Straße', 5) not in items
@@ -108,12 +117,17 @@ def test_casefold_dictionary_views_are_live() -> None:
         ('strasse', 4),
     ]
     assert getattr(items, 'mapping')['Second'] == 5
+    assert values.mapping['SECOND'] == 5
+    assert list(reversed(values)) == [5, 4]
+    assert 5 in values
+    assert 'SECOND' not in getattr(mapping.casefolded.values(), 'mapping')
     assert mapping.popitem() == ('second', 5)
 
     snapshot = FrozenCaseFoldDict(mapping)
     mapping['strasse'] = 6
     assert ('STRASSE', 4) in snapshot.items()
     assert getattr(snapshot.keys(), 'mapping')['STRASSE'] == 4
+    assert snapshot.values().mapping['STRASSE'] == 4
 
 
 def test_frozen_casefold_dictionary_stays_read_only_and_supports_copy_and_pickle() -> None:
@@ -132,6 +146,27 @@ def test_frozen_casefold_dictionary_stays_read_only_and_supports_copy_and_pickle
     assert isinstance(restored, FrozenCaseFoldDict)
     assert restored['STRASSE'] == value
     assert getattr(restored, 'label') == 'example'
+
+
+@pytest.mark.parametrize(
+    ('container', 'source'),
+    [(FrozenCaseFoldSet(['a']), ['b']), (FrozenCaseFoldDict(a=1), {'b': 2})],
+)
+def test_frozen_casefold_storage_cannot_be_reinitialized(
+    container: FrozenCaseFoldSet | FrozenCaseFoldDict[int], source: object
+) -> None:
+    backing = container.casefolded
+    lookup = {container: 'original'}
+    with pytest.raises(AttributeError, match='read-only'):
+        getattr(container, '__init__')(source)
+    with pytest.raises(AttributeError, match='_data'):
+        setattr(container, '_data', source)
+    with pytest.raises(AttributeError, match='_data'):
+        delattr(container, '_data')
+    vars(container)['_data'] = source
+    assert container.casefolded is backing
+    assert lookup[container] == 'original'
+    assert copy(container) == pickle.loads(pickle.dumps(container)) == container
 
 
 def test_sequence_proxy_keeps_live_read_only_sequence() -> None:
@@ -326,13 +361,13 @@ def test_identity_dictionary_views_follow_dict_protocol() -> None:
     assert list(reversed(items)) == [(c, 3), (b, 2), (a, 1)]
     assert list(reversed(values)) == [3, 2, 1]
     assert keys.mapping[c] == items.mapping[c] == values.mapping[c] == 3
-    assert keys & [b] == {b}
-    assert keys | {b} == {a, b, c}
-    assert {a} - keys == set()
-    assert keys ^ {c} == {a, b}
+    assert keys & [b] == IdentitySet([b])
+    assert keys | {b} == IdentitySet([a, b, c])
+    assert not ({a} - keys)
+    assert keys ^ {c} == IdentitySet([a, b])
     assert keys.isdisjoint([object()])
     assert items == {(a, 1), (b, 2), (c, 3)}
-    assert {b} < keys
+    assert IdentitySet([b]) < keys
 
 
 def test_identity_items_xor_cancels_matching_unhashable_entries() -> None:
@@ -342,27 +377,44 @@ def test_identity_items_xor_cancels_matching_unhashable_entries() -> None:
     assert left.items() ^ right.items() == {('extra', 1)}
 
 
-def test_identity_view_difference_distinguishes_equal_keys() -> None:
+def test_identity_keys_algebra_preserves_identity() -> None:
     x = tuple([1])
     y = tuple([1])
     assert x == y and x is not y
+    left = IdentityDict([(x, 0)]).keys()
+    right = IdentityDict([(y, 0)]).keys()
+    both = IdentityDict([(x, 0), (y, 1)]).keys()
+    native = {x}
+    assert left.isdisjoint(right)
+    assert left != right and left != native and native != left and right != native
+    assert left == IdentitySet([x]) and IdentitySet([x]) == left
+    assert left < both and both > IdentitySet([x])
+    for view in (left, right):
+        with pytest.raises(TypeError):
+            _ = native < view
+        with pytest.raises(TypeError):
+            _ = view >= native
+    assert not (left & right)
+    assert left - right == IdentitySet([x])
+    assert {y} - left == IdentitySet([y])
+    assert left ^ right == right ^ left == IdentitySet([x, y])
+    assert both | set() == IdentitySet([x, y])
+    assert IdentitySet([x]) | right == IdentitySet([x, y])
+
+
+def test_identity_items_difference_distinguishes_equal_keys() -> None:
+    x, y = tuple([1]), tuple([1])
     a = IdentityDict([(x, 0)])
     b = IdentityDict([(y, 0)])
-
-    for left, right, foreign in (
-        (a.keys(), b.keys(), {y}),
-        (a.items(), b.items(), {(y, 0)}),
-    ):
-        assert left.isdisjoint(right)
-        assert left & right == set()
-        assert left - right == set(left)
-        assert right - left == set(right)
-        assert left ^ right == right ^ left == set(left)
-        assert left - foreign == set(left)
-        assert foreign - left == foreign
-        assert left ^ foreign == foreign ^ left == set(left)
-
-    assert next(iter(a.keys() - b.keys())) is x
+    left, right, foreign = a.items(), b.items(), {(y, 0)}
+    assert left.isdisjoint(right)
+    assert not (left & right)
+    assert left - right == set(left)
+    assert right - left == set(right)
+    assert left ^ right == right ^ left == set(left)
+    assert left - foreign == set(left)
+    assert foreign - left == foreign
+    assert left ^ foreign == foreign ^ left == set(left)
     assert next(iter(a.items() - b.items()))[0] is x
     assert a.items() - [(x, 1)] == {(x, 0)}
 
@@ -372,13 +424,15 @@ def test_identity_view_difference_cancels_before_hashing() -> None:
     a: IdentityDict[object, object] = IdentityDict([(key, []), ('extra', 1)])
     b: IdentityDict[object, object] = IdentityDict([(key, [])])
 
-    assert a.keys() - b.keys() == a.keys() - [key, key] == {'extra'}
+    assert a.keys() - b.keys() == a.keys() - [key, key] == IdentitySet(['extra'])
     assert a.items() - b.items() == a.items() - [(key, []), (key, [])] == {('extra', 1)}
-    assert [key] - a.keys() == [(key, [])] - a.items() == set()
-    assert a.keys() ^ [key, key] == {'extra'}
+    assert not ([key] - a.keys())
+    assert not ([(key, [])] - a.items())
+    assert a.keys() ^ [key, key] == IdentitySet(['extra'])
     assert a.items() ^ [(key, []), (key, [])] == {('extra', 1)}
     with pytest.raises(TypeError, match='unhashable'):
-        _ = b.keys() - [object()]
+        _ = b.items() - [object()]
+    assert b.keys() - [object()] == IdentitySet([key])
 
 
 def test_ordered_adjacent_move_does_not_invalidate_iterator() -> None:

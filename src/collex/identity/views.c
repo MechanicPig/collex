@@ -1,6 +1,7 @@
 /* Dictionary views adapted from CPython's Objects/dictobject.c.
    See LICENSE.cpython for the upstream license. */
 #include "dict.h"
+#include "set.h"
 
 typedef struct {
     PyObject_HEAD
@@ -245,10 +246,16 @@ iddict_is_set_view(PyObject *op)
     return Py_IS_TYPE(op, &IdentityKeysType) || Py_IS_TYPE(op, &IdentityItemsType);
 }
 
+int
+iddict_keys_check(PyObject *op)
+{
+    return Py_IS_TYPE(op, &IdentityKeysType);
+}
+
 static int
 iddict_set_like(PyObject *op)
 {
-    return iddict_is_set_view(op) || PyAnySet_Check(op) ||
+    return Py_IS_TYPE(op, &IdentityItemsType) || PyAnySet_Check(op) ||
            PyObject_TypeCheck(op, &PyDictKeys_Type) || PyObject_TypeCheck(op, &PyDictItems_Type);
 }
 
@@ -274,11 +281,8 @@ iddict_contains_all(PyObject *container, PyObject *iterable, int expected)
 }
 
 static PyObject *
-iddict_view_richcompare(PyObject *left, PyObject *right, int op)
+iddict_compare_members(PyObject *left, PyObject *right, int op)
 {
-    if (!iddict_set_like(right)) {
-        Py_RETURN_NOTIMPLEMENTED;
-    }
     Py_ssize_t a = PyObject_Size(left), b = PyObject_Size(right);
     if (a < 0 || b < 0) {
         return NULL;
@@ -304,6 +308,24 @@ iddict_view_richcompare(PyObject *left, PyObject *right, int op)
             Py_RETURN_NOTIMPLEMENTED;
     }
     return result < 0 ? NULL : PyBool_FromLong(result);
+}
+
+static PyObject *
+iddict_keys_richcompare(PyObject *left, PyObject *right, int op)
+{
+    if (!iddict_keys_check(right) && !idset_check(right)) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
+    return iddict_compare_members(left, right, op);
+}
+
+static PyObject *
+iddict_items_richcompare(PyObject *left, PyObject *right, int op)
+{
+    if (!iddict_set_like(right)) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
+    return iddict_compare_members(left, right, op);
 }
 
 static PyObject *
@@ -442,11 +464,42 @@ iddict_view_symmetric_difference(PyObject *left, PyObject *right)
     return iddict_view_subtract((IdentityView *)right, left, 1);
 }
 
-static PyNumberMethods iddict_view_number = {
+static PyNumberMethods iddict_items_number = {
     .nb_and = iddict_view_intersection,
     .nb_or = iddict_view_union,
     .nb_subtract = iddict_view_difference,
     .nb_xor = iddict_view_symmetric_difference,
+};
+
+static PyObject *
+iddict_keys_intersection(PyObject *left, PyObject *right)
+{
+    return idset_iterable_binary(left, right, SET_INTERSECTION);
+}
+
+static PyObject *
+iddict_keys_union(PyObject *left, PyObject *right)
+{
+    return idset_iterable_binary(left, right, SET_UNION);
+}
+
+static PyObject *
+iddict_keys_difference(PyObject *left, PyObject *right)
+{
+    return idset_iterable_binary(left, right, SET_DIFFERENCE);
+}
+
+static PyObject *
+iddict_keys_symmetric_difference(PyObject *left, PyObject *right)
+{
+    return idset_iterable_binary(left, right, SET_SYMMETRIC_DIFFERENCE);
+}
+
+static PyNumberMethods iddict_keys_number = {
+    .nb_and = iddict_keys_intersection,
+    .nb_or = iddict_keys_union,
+    .nb_subtract = iddict_keys_difference,
+    .nb_xor = iddict_keys_symmetric_difference,
 };
 
 static PySequenceMethods iddict_keys_sequence = {
@@ -485,13 +538,13 @@ static PyTypeObject IdentityKeysType = {
     .tp_basicsize = sizeof(IdentityView),
     .tp_dealloc = (destructor)iddict_view_dealloc,
     .tp_repr = (reprfunc)iddict_view_repr,
-    .tp_as_number = &iddict_view_number,
+    .tp_as_number = &iddict_keys_number,
     .tp_as_sequence = &iddict_keys_sequence,
     .tp_hash = PyObject_HashNotImplemented,
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_DISALLOW_INSTANTIATION,
     .tp_traverse = (traverseproc)iddict_view_traverse,
     .tp_clear = (inquiry)iddict_view_clear,
-    .tp_richcompare = iddict_view_richcompare,
+    .tp_richcompare = iddict_keys_richcompare,
     .tp_iter = (getiterfunc)iddict_view_iter,
     .tp_methods = iddict_set_view_methods,
     .tp_getset = iddict_view_getset,
@@ -503,13 +556,13 @@ static PyTypeObject IdentityItemsType = {
     .tp_basicsize = sizeof(IdentityView),
     .tp_dealloc = (destructor)iddict_view_dealloc,
     .tp_repr = (reprfunc)iddict_view_repr,
-    .tp_as_number = &iddict_view_number,
+    .tp_as_number = &iddict_items_number,
     .tp_as_sequence = &iddict_items_sequence,
     .tp_hash = PyObject_HashNotImplemented,
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_DISALLOW_INSTANTIATION,
     .tp_traverse = (traverseproc)iddict_view_traverse,
     .tp_clear = (inquiry)iddict_view_clear,
-    .tp_richcompare = iddict_view_richcompare,
+    .tp_richcompare = iddict_items_richcompare,
     .tp_iter = (getiterfunc)iddict_view_iter,
     .tp_methods = iddict_set_view_methods,
     .tp_getset = iddict_view_getset,

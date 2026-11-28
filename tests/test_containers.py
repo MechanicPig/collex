@@ -148,6 +148,25 @@ def test_case_fold_dict_accepts_case_foldable_keys() -> None:
     assert values.pop(key) == 'value'  # type: ignore[arg-type]
 
 
+def test_case_foldable_keys_must_return_strings() -> None:
+    class InvalidKey:
+        def casefold(self) -> int:
+            return 123
+
+    key = InvalidKey()
+    with pytest.raises(TypeError, match=r'casefold\(\) must return a str'):
+        CaseFoldSet([key])  # type: ignore[list-item]
+    with pytest.raises(TypeError, match=r'casefold\(\) must return a str'):
+        FrozenCaseFoldDict([(key, 1)])  # type: ignore[arg-type]
+
+    mapping = CaseFoldDict(a=1)
+    members = CaseFoldSet(['a'])
+    assert key not in mapping and key not in members
+    assert (key, 1) not in mapping.items()
+    assert mapping.get(key) is None  # type: ignore[arg-type]
+    assert not members.intersection([key])
+
+
 @pytest.mark.parametrize('factory', [CaseFoldSet, FrozenCaseFoldSet])
 def test_case_fold_set_contains_case_foldable_objects(
     factory: Callable[[list[str]], CaseFoldSet | FrozenCaseFoldSet],

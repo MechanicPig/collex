@@ -1,6 +1,7 @@
 /* Identity-based set storage adapted from CPython 3.15.2's Objects/setobject.c.
    See LICENSE.cpython for the upstream license. */
-#include <Python.h>
+#include "dict.h"
+#include "set.h"
 #include <stddef.h>
 #include <string.h>
 
@@ -324,14 +325,7 @@ idset_table_sizeof(PyObject *op, PyObject *ignored)
 
 static PyTypeObject IdentitySetType;
 
-enum idset_operation {
-    SET_UNION,
-    SET_INTERSECTION,
-    SET_DIFFERENCE,
-    SET_SYMMETRIC_DIFFERENCE,
-};
-
-static int
+int
 idset_check(PyObject *op)
 {
     return PyObject_TypeCheck(op, &IdentitySetType);
@@ -435,7 +429,7 @@ idset_from_operand(PyObject *other)
 static int
 idset_operator_accepts(PyObject *other)
 {
-    return idset_check(other) || PyAnySet_Check(other);
+    return idset_check(other) || iddict_keys_check(other) || PyAnySet_Check(other);
 }
 
 static PyObject *
@@ -858,10 +852,24 @@ idset_binary(PyObject *left, PyObject *right, enum idset_operation operation, in
     return (PyObject *)result;
 }
 
+PyObject *
+idset_iterable_binary(PyObject *left, PyObject *right, enum idset_operation operation)
+{
+    IdentitySetObject *a = idset_from_operand(left);
+    if (a == NULL) {
+        return NULL;
+    }
+    IdentitySetObject *b = idset_from_operand(right);
+    IdentitySetObject *result = b == NULL ? NULL : idset_combine(a, b, operation);
+    Py_XDECREF(b);
+    Py_DECREF(a);
+    return (PyObject *)result;
+}
+
 static PyObject *
 idset_compare(PyObject *left, PyObject *right, int op)
 {
-    if (!idset_check(right)) {
+    if (!idset_check(right) && !iddict_keys_check(right)) {
         if (op == Py_EQ || op == Py_NE) {
             Py_RETURN_NOTIMPLEMENTED;
         }

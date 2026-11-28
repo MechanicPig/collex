@@ -32,6 +32,8 @@ def test_type_inference() -> None:
     entries: list[tuple[list[int], str]] = [(key, 'first')]
     identity = IdentityDict(entries)
     assert_type(identity[key], str)
+    assert_type(identity.keys() | [1], IdentitySet[list[int] | int])
+    assert_type(identity.keys() & [key], IdentitySet[list[int]])
     assert_type(CaseFoldDict({'first': 1}).items(), ItemsView[str, int])
     assert_type(CaseFoldDict(first=1).casefolded, MappingProxy[str, int])
     assert_type(FrozenCaseFoldDict(first=1).casefolded, frozendict[str, int])

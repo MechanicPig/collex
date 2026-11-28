@@ -978,7 +978,12 @@ odict_repr(PyObject *op)
         return i > 0 ? PyUnicode_FromString("...") : NULL;
     }
 
-    dcopy = PyDict_Copy((PyObject *)self);
+    PyObject *items = odictiter_new(self, _odict_ITER_ITEMS);
+    if (items == NULL) {
+        goto Done;
+    }
+    dcopy = PyObject_CallOneArg((PyObject *)&PyDict_Type, items);
+    Py_DECREF(items);
     if (dcopy == NULL) {
         goto Done;
     }

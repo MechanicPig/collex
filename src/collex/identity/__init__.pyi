@@ -19,6 +19,15 @@ class _IdentityKeys[K, V](KeysView[K]):
     @property
     def mapping(self) -> MappingProxyType[K, V]: ...
     def __reversed__(self) -> Iterator[K]: ...
+    # KeysView's stub assumes native set results. This view preserves identity.
+    def __and__(self, other: Iterable[object], /) -> IdentitySet[K]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __rand__[T](self, other: Iterable[T], /) -> IdentitySet[T]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __or__[T](self, other: Iterable[T], /) -> IdentitySet[K | T]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __ror__[T](self, other: Iterable[T], /) -> IdentitySet[K | T]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __sub__(self, other: Iterable[object], /) -> IdentitySet[K]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __rsub__[T](self, other: Iterable[T], /) -> IdentitySet[T]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __xor__[T](self, other: Iterable[T], /) -> IdentitySet[K | T]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __rxor__[T](self, other: Iterable[T], /) -> IdentitySet[K | T]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
 
 class _IdentityItems[K, V](ItemsView[K, V]):
     @property

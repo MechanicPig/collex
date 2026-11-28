@@ -30,21 +30,25 @@ type _UpdateSource[T] = SupportsKeysAndGetItem[str, T] | Iterable[_Item[T]]
 type _SetStorage = set[str] | frozenset[str] | KeysView[str]
 
 
-class _CaseFoldable[T](Protocol):
-    def casefold(self) -> T: ...
+class _CaseFoldable(Protocol):
+    def casefold(self) -> object: ...
 
 
-def _fold(value: str) -> str:
+def _fold(value: object) -> str:
+    """Accept objects whose casefold() returns an already case-folded string."""
     try:
-        return cast(_CaseFoldable[str], value).casefold()
+        folded = cast(_CaseFoldable, value).casefold()
     except AttributeError, TypeError:
         raise TypeError(f'{type(value).__name__!r} object is not case-foldable') from None
+    if not isinstance(folded, str):
+        raise TypeError('casefold() must return a str')
+    return folded
 
 
 def _contains_folded(storage: Container[str], value: object, /) -> bool:
     try:
-        folded = cast(_CaseFoldable[str], value).casefold()
-    except AttributeError, TypeError:
+        folded = _fold(value)
+    except TypeError:
         return False
     return folded in storage
 
@@ -67,8 +71,8 @@ def _iter_casefoldable(values: Iterable[object]) -> Iterable[str]:
     def generator() -> Iterator[str]:
         for value in values:
             try:
-                folded = cast(_CaseFoldable[str], value).casefold()
-            except AttributeError, TypeError:
+                folded = _fold(value)
+            except TypeError:
                 continue
             yield folded
 
@@ -182,8 +186,24 @@ class _CaseFoldSet[S: set[str] | frozenset[str]](_CaseFoldSetOperations[S]):
         return all(value in self for value in other)
 
 
-class FrozenCaseFoldSet(_CaseFoldSet[frozenset[str]]):
+class _FrozenData:
+    __slots__ = ()
+
+    def __setattr__(self, name: str, value: object) -> None:
+        if name == '_data' and hasattr(self, '_data'):
+            raise AttributeError('_data is read-only')
+        super().__setattr__(name, value)
+
+    def __delattr__(self, name: str) -> None:
+        if name == '_data':
+            raise AttributeError('_data is read-only')
+        super().__delattr__(name)
+
+
+class FrozenCaseFoldSet(_FrozenData, _CaseFoldSet[frozenset[str]]):
     """An immutable string set with Unicode case-folded membership checks."""
+
+    __slots__ = ('_data',)
 
     def __init__(self, values: Iterable[str] = (), /) -> None:
         self._data = frozenset(_iter_folded(values))
@@ -302,10 +322,10 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
 
     def __getitem__(self, key: str, /) -> VT:
         try:
-            key = key.casefold()
-        except AttributeError, TypeError:
+            folded = _fold(key)
+        except TypeError:
             raise KeyError(key) from None
-        return self._data[key]
+        return self._data[folded]
 
     def __eq__(self, other: object, /) -> bool:
         if not isinstance(other, _CaseFoldMapping):
@@ -326,8 +346,8 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
 
     def get[T](self, key: str, /, default: T = None) -> VT | T:
         try:
-            key = key.casefold()
-        except AttributeError, TypeError:
+            key = _fold(key)
+        except TypeError:
             return default
         return self._data.get(key, default)
 
@@ -346,8 +366,8 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
     def items(self) -> ItemsView[str, VT]:
         return _CaseFoldItems(self)
 
-    def values(self) -> ValuesView[VT]:
-        return self._data.values()
+    def values(self) -> _CaseFoldValues[VT]:
+        return _CaseFoldValues(self)
 
     @classmethod
     def fromkeys(cls, iterable: Iterable[str], value: VT = None, /) -> Self:
@@ -367,18 +387,14 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT], MutableMapping[str, VT]):
         return MappingProxy(self._data)
 
     def __setitem__(self, key: str, value: VT, /) -> None:
-        try:
-            key = key.casefold()
-        except AttributeError, TypeError:
-            raise TypeError(f'{type(key).__name__!r} object is not case-foldable') from None
-        self._data[key] = value
+        self._data[_fold(key)] = value
 
     def __delitem__(self, key: str, /) -> None:
         try:
-            key = key.casefold()
-        except AttributeError, TypeError:
+            folded = _fold(key)
+        except TypeError:
             raise KeyError(key) from None
-        del self._data[key]
+        del self._data[folded]
 
     def update(self, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> None:
         if isinstance(other, _CaseFoldMapping):
@@ -413,8 +429,8 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT], MutableMapping[str, VT]):
 
     def pop[T](self, key: str, /, default: T | _MISSING = _MISSING) -> VT | T:
         try:
-            key = key.casefold()
-        except AttributeError, TypeError:
+            key = _fold(key)
+        except TypeError:
             if default is _MISSING:
                 raise KeyError(key) from None
             return default
@@ -457,13 +473,22 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT], MutableMapping[str, VT]):
 class FrozenCaseFoldDict[VT](_CaseFoldMapping[VT]):
     """An owned, read-only snapshot with Unicode case-folded key lookup."""
 
+    __slots__ = ('__data',)
+
     def __init__(self, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> None:
         if isinstance(other, FrozenCaseFoldDict) and not kwargs:
-            self._data = other._data
+            data = other._data
         else:
             normalized = CaseFoldDict(other, **kwargs)
             # Pyright 1.1.414 bundles a stale frozendict constructor stub.
-            self._data: frozendict[str, VT] = frozendict(normalized._data)  # noqa: SLF001  # pyright: ignore[reportCallIssue]
+            data = frozendict(normalized._data)  # noqa: SLF001  # pyright: ignore[reportCallIssue]
+        if hasattr(self, '_data'):
+            raise AttributeError('_data is read-only')
+        self.__data: frozendict[str, VT] = data
+
+    @property
+    def _data(self) -> frozendict[str, VT]:
+        return self.__data
 
     @property
     def casefolded(self) -> frozendict[str, VT]:
@@ -576,8 +601,8 @@ class _CaseFoldItems[V](ItemsView[str, V]):
             return False
         key, value = item
         try:
-            key = key.casefold()
-        except AttributeError, TypeError:
+            key = _fold(key)
+        except TypeError:
             return False
         return (key, value) in self._data
 
@@ -645,3 +670,28 @@ class _CaseFoldItems[V](ItemsView[str, V]):
 
     def __rxor__[T](self, other: Iterable[T], /) -> set[tuple[str, V] | T]:
         return self._data.__rxor__(cast(Iterable[T], _unwrap_items(other)))
+
+
+class _CaseFoldValues[V](ValuesView[V]):
+    __slots__ = ('_data',)
+    _mapping: _CaseFoldMapping[V]
+
+    def __init__(self, mapping: _CaseFoldMapping[V]) -> None:
+        super().__init__(mapping)
+        self._data = mapping._data.values()  # noqa: SLF001
+
+    def __contains__(self, value: object, /) -> bool:
+        return value in self._data
+
+    def __iter__(self) -> Iterator[V]:
+        return iter(self._data)
+
+    def __len__(self) -> int:
+        return len(self._data)
+
+    def __reversed__(self) -> Iterator[V]:
+        return reversed(cast(Reversible[V], self._data))
+
+    @property
+    def mapping(self) -> MappingProxy[str, V]:
+        return MappingProxy(self._mapping)

@@ -60,5 +60,6 @@ enum iddict_view_kind { IDENTITY_KEYS, IDENTITY_ITEMS, IDENTITY_VALUES };
 PyObject *iddict_view_new(IdentityDictObject *, enum iddict_view_kind);
 PyObject *iddict_iter_new(IdentityDictObject *, enum iddict_view_kind, int);
 int iddict_views_ready(PyObject *);
+int iddict_keys_check(PyObject *);
 
 #endif

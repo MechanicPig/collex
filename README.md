@@ -34,7 +34,10 @@ The key comes from the configured projection.
 
 Mapping views stay live, support reverse iteration, and expose a read-only
 `.mapping` attribute. Keys and items support set comparisons and operations.
-Set-valued results use Python sets and require hashable elements.
+`IdentityDict.keys()` compares with other identity keys views and `IdentitySet`.
+Its set operations match objects by identity and return `IdentitySet`, including
+when keys are unhashable. `IdentityDict.items()` matches keys by identity and
+values by equality. Its set operations return Python sets of hashable pairs.
 
 `SetProxy` delegates set operators and comparisons to its backing set.
 Results have the type and semantics supplied by the operands. The proxies
