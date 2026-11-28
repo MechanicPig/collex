@@ -233,9 +233,11 @@ def test_frozen_case_fold_dict_accepts_case_fold_dict_constructor_inputs() -> No
     assert list(frozen.items()) == list(mutable.items()) == [('strasse', 4), ('everest', 3)]
     assert FrozenCaseFoldDict(EVEREST=3)['everest'] == 3
 
-    snapshot = FrozenCaseFoldDict(mutable, EVEREST=5)
+    snapshot = FrozenCaseFoldDict(mutable)
+    overridden = FrozenCaseFoldDict(mutable, EVEREST=5)
     mutable['EVEREST'] = 6
-    assert snapshot['everest'] == 5
+    assert snapshot['everest'] == 3
+    assert overridden['everest'] == 5
 
 
 def test_frozen_case_fold_dict_get_and_contains_query_storage() -> None:

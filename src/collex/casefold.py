@@ -28,7 +28,7 @@ _MISSING = sentinel('_MISSING')
 type _Item[T] = tuple[str, T]
 type _UpdateSource[T] = SupportsKeysAndGetItem[str, T] | Iterable[_Item[T]]
 type _SetStorage = set[str] | frozenset[str] | KeysView[str]
-type _MappingStorage[V] = dict[str, V] | frozendict[str, V]
+type _MappingStorage[VT] = dict[str, VT] | frozendict[str, VT]
 
 
 class _CaseFoldable(Protocol):
@@ -464,9 +464,10 @@ class FrozenCaseFoldDict[VT](_CaseFoldMapping[VT, frozendict[str, VT]]):
         if isinstance(other, FrozenCaseFoldDict) and not kwargs:
             data = other._data
         else:
-            normalized = CaseFoldDict(other, **kwargs)
+            if not isinstance(other, CaseFoldDict) or kwargs:
+                other = CaseFoldDict(other, **kwargs)
             # Pyright 1.1.414 bundles a stale frozendict constructor stub.
-            data = frozendict(normalized._data)  # noqa: SLF001  # pyright: ignore[reportCallIssue]
+            data = frozendict(other._data)  # noqa: SLF001  # pyright: ignore[reportCallIssue]
         self._data = data
         return self
 
@@ -543,11 +544,11 @@ class _CaseFoldKeysOperations(_CaseFoldSetOperations[KeysView[str]]):
     __rxor__ = __xor__
 
 
-class _CaseFoldKeys[V](_CaseFoldKeysOperations, KeysView[str]):
+class _CaseFoldKeys[VT](_CaseFoldKeysOperations, KeysView[str]):
     __slots__ = ('_data',)
-    _mapping: _CaseFoldMapping[V]
+    _mapping: _CaseFoldMapping[VT]
 
-    def __init__(self, mapping: _CaseFoldMapping[V]) -> None:
+    def __init__(self, mapping: _CaseFoldMapping[VT]) -> None:
         super().__init__(mapping)
         self._data = mapping._data.keys()  # noqa: SLF001
 
@@ -564,7 +565,7 @@ class _CaseFoldKeys[V](_CaseFoldKeysOperations, KeysView[str]):
         return reversed(cast(Reversible[str], self._data))
 
     @property
-    def mapping(self) -> MappingProxy[str, V]:
+    def mapping(self) -> MappingProxy[str, VT]:
         return MappingProxy(self._mapping)
 
 
@@ -572,13 +573,13 @@ def _unwrap_items[T](other: T, /) -> T | ItemsView[str, object]:
     return other._data if isinstance(other, _CaseFoldItems) else other
 
 
-class _CaseFoldItems[V](ItemsView[str, V]):
+class _CaseFoldItems[VT](ItemsView[str, VT]):
     __slots__ = ('_data',)
-    _mapping: _CaseFoldMapping[V]
+    _mapping: _CaseFoldMapping[VT]
 
-    def __init__(self, mapping: _CaseFoldMapping[V]) -> None:
+    def __init__(self, mapping: _CaseFoldMapping[VT]) -> None:
         super().__init__(mapping)
-        self._data: ItemsView[str, V] = mapping._data.items()  # noqa: SLF001
+        self._data: ItemsView[str, VT] = mapping._data.items()  # noqa: SLF001
 
     def __contains__(self, item: object, /) -> bool:
         if not isinstance(item, tuple) or len(item) != 2:
@@ -590,17 +591,17 @@ class _CaseFoldItems[V](ItemsView[str, V]):
             return False
         return (folded, value) in self._data
 
-    def __iter__(self) -> Iterator[tuple[str, V]]:
+    def __iter__(self) -> Iterator[tuple[str, VT]]:
         return iter(self._data)
 
     def __len__(self) -> int:
         return len(self._data)
 
-    def __reversed__(self) -> Iterator[tuple[str, V]]:
-        return reversed(cast(Reversible[tuple[str, V]], self._data))
+    def __reversed__(self) -> Iterator[tuple[str, VT]]:
+        return reversed(cast(Reversible[tuple[str, VT]], self._data))
 
     @property
-    def mapping(self) -> MappingProxy[str, V]:
+    def mapping(self) -> MappingProxy[str, VT]:
         return MappingProxy(self._mapping)
 
     def __eq__(self, other: object, /) -> bool:
@@ -631,51 +632,51 @@ class _CaseFoldItems[V](ItemsView[str, V]):
     def isdisjoint(self, other: Iterable[object], /) -> bool:
         return self._data.isdisjoint(_unwrap_items(other))
 
-    def __and__(self, other: Iterable[object], /) -> set[tuple[str, V]]:
+    def __and__(self, other: Iterable[object], /) -> set[tuple[str, VT]]:
         return self._data & _unwrap_items(other)
 
     def __rand__[T](self, other: Iterable[T], /) -> set[T]:
         return self._data.__rand__(cast(Iterable[T], _unwrap_items(other)))
 
-    def __or__[T](self, other: Iterable[T], /) -> set[tuple[str, V] | T]:
+    def __or__[T](self, other: Iterable[T], /) -> set[tuple[str, VT] | T]:
         return self._data | cast(Iterable[T], _unwrap_items(other))
 
-    def __ror__[T](self, other: Iterable[T], /) -> set[tuple[str, V] | T]:
+    def __ror__[T](self, other: Iterable[T], /) -> set[tuple[str, VT] | T]:
         return self._data.__ror__(cast(Iterable[T], _unwrap_items(other)))
 
-    def __sub__(self, other: Iterable[object], /) -> set[tuple[str, V]]:
+    def __sub__(self, other: Iterable[object], /) -> set[tuple[str, VT]]:
         return self._data - _unwrap_items(other)
 
     def __rsub__[T](self, other: Iterable[T], /) -> set[T]:
         return self._data.__rsub__(cast(Iterable[T], _unwrap_items(other)))
 
-    def __xor__[T](self, other: Iterable[T], /) -> set[tuple[str, V] | T]:
+    def __xor__[T](self, other: Iterable[T], /) -> set[tuple[str, VT] | T]:
         return self._data ^ cast(Iterable[T], _unwrap_items(other))
 
-    def __rxor__[T](self, other: Iterable[T], /) -> set[tuple[str, V] | T]:
+    def __rxor__[T](self, other: Iterable[T], /) -> set[tuple[str, VT] | T]:
         return self._data.__rxor__(cast(Iterable[T], _unwrap_items(other)))
 
 
-class _CaseFoldValues[V](ValuesView[V]):
+class _CaseFoldValues[VT](ValuesView[VT]):
     __slots__ = ('_data',)
-    _mapping: _CaseFoldMapping[V]
+    _mapping: _CaseFoldMapping[VT]
 
-    def __init__(self, mapping: _CaseFoldMapping[V]) -> None:
+    def __init__(self, mapping: _CaseFoldMapping[VT]) -> None:
         super().__init__(mapping)
         self._data = mapping._data.values()  # noqa: SLF001
 
     def __contains__(self, value: object, /) -> bool:
         return value in self._data
 
-    def __iter__(self) -> Iterator[V]:
+    def __iter__(self) -> Iterator[VT]:
         return iter(self._data)
 
     def __len__(self) -> int:
         return len(self._data)
 
-    def __reversed__(self) -> Iterator[V]:
-        return reversed(cast(Reversible[V], self._data))
+    def __reversed__(self) -> Iterator[VT]:
+        return reversed(cast(Reversible[VT], self._data))
 
     @property
-    def mapping(self) -> MappingProxy[str, V]:
+    def mapping(self) -> MappingProxy[str, VT]:
         return MappingProxy(self._mapping)
