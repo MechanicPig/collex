@@ -371,7 +371,7 @@ class FrozenCaseFoldDict[VT](Mapping[str, VT]):
 
     @recursive_repr()
     def __repr__(self) -> str:
-        return f'{type(self).__qualname__}(_data={self._data!r})'
+        return f'{type(self).__name__}({self._data!r})'
 
     def __getitem__(self, key: str, /) -> VT:
         try:

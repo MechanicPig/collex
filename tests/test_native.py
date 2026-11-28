@@ -120,6 +120,7 @@ def test_frozen_casefold_dictionary_stays_read_only_and_supports_copy_and_pickle
     value = [1]
     snapshot = FrozenCaseFoldDict({'Straße': value})
     assert not hasattr(snapshot, '__setitem__')
+    assert repr(snapshot) == "FrozenCaseFoldDict(frozendict({'strasse': [1]}))"
 
     copied = copy(snapshot)
     assert copied is not snapshot
