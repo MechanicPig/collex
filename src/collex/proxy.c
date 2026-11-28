@@ -122,7 +122,13 @@ sequenceproxy_get(ProxyObject *proxy, PyObject *index)
 static PyObject *
 sequenceproxy_item(ProxyObject *proxy, Py_ssize_t index)
 {
-    return PySequence_GetItem(proxy->wrapped, index);
+    PySequenceMethods *sequence = Py_TYPE(proxy->wrapped)->tp_as_sequence;
+    if (sequence != NULL && sequence->sq_item != NULL) {
+        /* The caller of this slot has already adjusted negative indices. */
+        return sequence->sq_item(proxy->wrapped, index);
+    }
+    PyErr_SetString(PyExc_TypeError, "SequenceProxy source no longer supports indexing");
+    return NULL;
 }
 
 static PyObject *
@@ -173,15 +179,15 @@ setproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 }
 
 static PyObject *
-setproxy_isdisjoint(ProxyObject *proxy, PyObject *other)
-{
-    return PyObject_CallMethod(proxy->wrapped, "isdisjoint", "(O)", other);
-}
-
-static PyObject *
 setproxy_operand(PyObject *object)
 {
     return Py_IS_TYPE(object, &SetProxyType) ? ((ProxyObject *)object)->wrapped : object;
+}
+
+static PyObject *
+setproxy_isdisjoint(ProxyObject *proxy, PyObject *other)
+{
+    return PyObject_CallMethod(proxy->wrapped, "isdisjoint", "(O)", setproxy_operand(other));
 }
 
 /* Like mappingproxy's union, dispatch the operation on the wrapped objects.

@@ -51,7 +51,7 @@ iddict_iter_next(IdentityIterator *self)
     if (mapping == NULL) {
         return NULL;
     }
-    if (mapping->_ma_watcher_tag != self->di_version) {
+    if (mapping->version != self->di_version) {
         PyErr_SetString(PyExc_RuntimeError, "IdentityDict changed during iteration");
         iddict_iter_clear(self);
         return NULL;
@@ -95,7 +95,7 @@ static PyObject *
 iddict_iter_length_hint(IdentityIterator *self, PyObject *ignored)
 {
     Py_ssize_t length = 0;
-    if (self->di_dict != NULL && self->di_dict->_ma_watcher_tag == self->di_version) {
+    if (self->di_dict != NULL && self->di_dict->version == self->di_version) {
         length = self->len;
     }
     return PyLong_FromSsize_t(length);
@@ -130,7 +130,7 @@ iddict_iter_new(IdentityDictObject *mapping, enum iddict_view_kind kind, int rev
     Py_ssize_t nentries = mapping->ma_keys == NULL ? 0 : mapping->ma_keys->dk_nentries;
     self->di_pos = reverse ? nentries - 1 : 0;
     self->len = mapping->ma_used;
-    self->di_version = mapping->_ma_watcher_tag;
+    self->di_version = mapping->version;
     self->di_kind = kind;
     self->di_reverse = reverse;
     PyObject_GC_Track(self);
@@ -252,11 +252,10 @@ iddict_keys_check(PyObject *op)
     return Py_IS_TYPE(op, &IdentityKeysType);
 }
 
-Py_ssize_t
-iddict_keys_scan_size(PyObject *op)
+IdentityDictObject *
+iddict_keys_mapping(PyObject *op)
 {
-    IdentityDictObject *mapping = ((IdentityView *)op)->dv_dict;
-    return mapping == NULL || mapping->ma_keys == NULL ? 0 : mapping->ma_keys->dk_nentries;
+    return ((IdentityView *)op)->dv_dict;
 }
 
 static int
@@ -322,6 +321,9 @@ iddict_items_richcompare(PyObject *left, PyObject *right, int op)
 static PyObject *
 iddict_view_isdisjoint(PyObject *self, PyObject *other)
 {
+    if (iddict_keys_check(self)) {
+        return idset_isdisjoint(self, other);
+    }
     int result = iddict_contains_all(self, other, 0);
     return result < 0 ? NULL : PyBool_FromLong(result);
 }

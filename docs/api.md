@@ -1,0 +1,23 @@
+# Public API and complexity
+
+Hash-table operations below assume ordinary hash distribution. Scan costs depend on the storage traversed, which can include deleted slots. Construction and insertion costs are amortized.
+
+## Ordered and derived-key mappings
+
+`OrderedDict` implements the `dict` interface with order-aware iteration and `popitem(last=True)`. `insert_before(anchor, key, value)` and `insert_after(anchor, key, value)` require a new key and an existing anchor. `move_before(key, anchor)`, `move_after(key, anchor)`, and `swap(first, second)` reorder existing entries. `peek_before(anchor)` and `peek_after(anchor)` return adjacent keys and raise `KeyError` if the anchor or requested neighbor is missing. `next(iter(mapping))` and `next(reversed(mapping))` give endpoints or raise `StopIteration` when empty. Lookup, endpoint retrieval, neighbor lookup, and relative positioning take expected constant time. Key iteration scans the linked list in linear time. Ordered mutators must be called on the instance so the underlying dict and linked list stay synchronized.
+
+`KeyedDict(values, key=...)` derives a key from each stored value. `KeyedOrderedDict` preserves explicit order and forwards navigation and reordering. Its relative insert methods take `(anchor, value)` and derive the new key. The projection cost is in addition to the mapping operation.
+
+## Identity containers
+
+`IdentityDict` accepts mappings and key/value pairs, preserves insertion order, and treats distinct objects as different keys even if they compare equal. Its live, reversible `keys()`, `items()`, and `values()` views expose a read-only `.mapping`. The keys view supports set operations with iterable operands and returns `IdentitySet`. Items match keys by identity and values by equality. Items-view set operations return Python sets, so elements that appear in the result must be hashable. Items-view comparisons are defined between IdentityDict items views.
+
+`IdentitySet` accepts any iterable and deduplicates by identity. Its binary operators accept identity sets, identity keys views, and native sets on the right. Named operations accept arbitrary iterables. Rich comparisons support `IdentitySet` and identity keys views. Failed lookups, insertion, and removal take expected constant time. Intersections and `isdisjoint()` between identity containers scan the operand with fewer stored positions and probe the other. Returned differences between identity containers scan the left operand and allocate only the result. In-place difference can scan the cheaper side. In-place symmetric difference streams native identity operands and deduplicates a general iterable before updating the receiver.
+
+## Case-folded containers
+
+`CaseFoldDict`, `FrozenCaseFoldDict`, `CaseFoldSet`, and `FrozenCaseFoldSet` normalize string keys or members with `str.casefold()`. Compare matching CaseFold containers directly, or use `.casefolded` for ordinary comparisons against their normalized storage. Mutable containers return a live proxy, while the frozen mapping and set return a `frozendict` and `frozenset`, respectively. Frozen maps take shallow snapshots and are hashable when their values are hashable. A lookup performs normalization followed by a hash-table probe. Set operators normalize ordinary operands and reuse normalized storage for CaseFold operands.
+
+## Proxies
+
+`SequenceProxy`, `SetProxy`, and `MappingProxy` provide live read-only interfaces over their sources. Iteration is delegated to the backing object, and indexing, comparisons, and set operations follow the backing implementation. `SetProxy` unwraps proxy operands before forwarding set operations and `isdisjoint()`. The wrappers share references to the source and its contents. They provide no security isolation. A delegated operation or iterator can expose objects held by the backing container.

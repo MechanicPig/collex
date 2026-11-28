@@ -6,7 +6,7 @@ from weakref import ref
 
 import pytest
 
-from collex import IdentitySet, SetProxy
+from collex import IdentityDict, IdentitySet, SetProxy
 
 
 def test_identity_set_keeps_equal_unhashable_objects_separate() -> None:
@@ -297,7 +297,6 @@ def test_identity_set_shallow_copy_preserves_subclass_state() -> None:
     assert copied.label == 'tag'
     assert a in copied
     assert type(values.copy()) is IdentitySet
-    assert IdentitySet().__sizeof__() == set().__sizeof__()
 
 
 def test_builtin_set_operands_use_stored_members() -> None:
@@ -337,6 +336,70 @@ def test_identity_set_native_bulk_operations_handle_deleted_slots_and_asymmetric
     assert left == IdentitySet(keys[:32])
     assert left.isdisjoint(right)
     assert right.isdisjoint(left)
+
+
+def test_identity_set_and_keys_view_share_native_operations() -> None:
+    keys = [[i % 3] for i in range(64)]
+    mapping = IdentityDict.fromkeys(keys)
+    del mapping[keys[1]]
+    view = mapping.keys()
+    small = IdentitySet(keys[:3])
+    missing = IdentitySet([keys[1]])
+
+    assert small.difference(view) == small - view == missing
+    assert view - small == IdentitySet(keys[3:])
+    assert not small.isdisjoint(view) and not view.isdisjoint(small)
+    assert missing.isdisjoint(view) and view.isdisjoint(missing)
+    assert small.symmetric_difference(view) == small ^ view == IdentitySet(keys[1:2] + keys[3:])
+
+    existing = small.copy()
+    small.difference_update(view)
+    assert small == missing
+    existing.symmetric_difference_update(view)
+    assert existing == IdentitySet(keys[1:2] + keys[3:])
+
+
+def test_identity_set_inplace_xor_consumes_reentrant_iterable_before_toggling() -> None:
+    first, second, added = object(), object(), object()
+    values = IdentitySet([first])
+
+    def keys() -> Iterator[object]:
+        yield first
+        assert first in values
+        values.add(added)
+        yield second
+        yield second
+
+    values.symmetric_difference_update(keys())
+    assert values == IdentitySet([added, second])
+
+
+def test_identity_set_inplace_xor_finalizer_observes_the_result() -> None:
+    retained = object()
+    replacement = object()
+    values: IdentitySet[object] = IdentitySet()
+    observed: list[set[int]] = []
+
+    class Member:
+        def __del__(self) -> None:
+            observed.append(set(map(id, values)))
+            values.add(replacement)
+
+    member = Member()
+    values.add(member)
+    reference = ref(member)
+    del member
+
+    def keys() -> Iterator[object]:
+        key = reference()
+        assert key is not None
+        yield key
+        yield retained
+
+    values.symmetric_difference_update(keys())
+    assert reference() is None
+    assert observed == [{id(retained)}]
+    assert values == IdentitySet([retained, replacement])
 
 
 def test_identity_set_difference_keeps_finalizer_changes_from_an_iterable() -> None:

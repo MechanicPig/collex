@@ -8,36 +8,19 @@ typedef struct {
     PyObject *me_value;
 } IdentityEntry;
 
-/* Layouts from CPython 3.15.2's dictobject.h and pycore_dict.h.
-   See LICENSE.cpython for the upstream license. */
 typedef struct {
-    Py_ssize_t dk_refcnt;
     uint8_t dk_log2_size;
     uint8_t dk_log2_index_bytes;
-    uint8_t dk_kind;
-#ifdef Py_GIL_DISABLED
-    PyMutex dk_mutex;
-#endif
-    uint32_t dk_version;
     Py_ssize_t dk_usable;
     Py_ssize_t dk_nentries;
-    char dk_indices[];  /* Entries follow the variable-width indices. */
+    char dk_indices[];  /* Entries follow this pointer-aligned index area. */
 } IdentityDictKeysObject;
-
-typedef struct {
-    uint8_t capacity;
-    uint8_t size;
-    uint8_t embedded;
-    uint8_t valid;
-    PyObject *values[1];
-} IdentityDictValues;
 
 typedef struct {
     PyObject_HEAD
     Py_ssize_t ma_used;
-    uint64_t _ma_watcher_tag;  /* Used here as the structural mutation counter. */
+    uint64_t version;
     IdentityDictKeysObject *ma_keys;
-    IdentityDictValues *ma_values;
 } IdentityDictObject;
 
 static inline size_t
@@ -61,6 +44,6 @@ PyObject *iddict_view_new(IdentityDictObject *, enum iddict_view_kind);
 PyObject *iddict_iter_new(IdentityDictObject *, enum iddict_view_kind, int);
 int iddict_views_ready(PyObject *);
 int iddict_keys_check(PyObject *);
-Py_ssize_t iddict_keys_scan_size(PyObject *);
+IdentityDictObject *iddict_keys_mapping(PyObject *);
 
 #endif

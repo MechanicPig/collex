@@ -154,7 +154,6 @@ iddict_allocate_table(IdentityDictObject *self, Py_ssize_t capacity)
         return -1;
     }
     *keys = (IdentityDictKeysObject){
-        .dk_refcnt = 1,
         .dk_log2_size = log2_size,
         .dk_log2_index_bytes = log2_index_bytes,
         .dk_usable = iddict_usable_entries(capacity),
@@ -220,7 +219,7 @@ iddict_clear(IdentityDictObject *self)
     self->ma_keys = NULL;
     if (self->ma_used != 0) {
         self->ma_used = 0;
-        ++self->_ma_watcher_tag;
+        ++self->version;
     }
 
     /* Finalizers see the empty table and may safely insert new entries. */
@@ -297,7 +296,7 @@ iddict_pop_at(IdentityDictObject *self, Py_ssize_t slot)
     while (keys->dk_nentries > 0 && entries[keys->dk_nentries - 1].me_key == NULL) {
         --keys->dk_nentries;
     }
-    ++self->_ma_watcher_tag;
+    ++self->version;
     Py_DECREF(old.me_key);
     return old.me_value;
 }
@@ -336,7 +335,7 @@ iddict_insert_missing(IdentityDictObject *self, PyObject *key, PyObject *value,
         slot = iddict_probe_slot(self, key, hash);
     }
     iddict_append_entry(self, slot, (IdentityEntry){Py_NewRef(key), Py_NewRef(value)});
-    ++self->_ma_watcher_tag;
+    ++self->version;
     return 0;
 }
 
@@ -416,7 +415,7 @@ iddict_table_copy(IdentityDictObject *dest, IdentityDictObject *src)
             }
         }
     }
-    ++dest->_ma_watcher_tag;
+    ++dest->version;
     return 0;
 }
 
@@ -511,7 +510,7 @@ iddict_update_from_object(PyObject *self, PyObject *source)
         if (dest->ma_keys == NULL) {
             return iddict_table_copy(dest, src);
         }
-        uint64_t version = src->_ma_watcher_tag;
+        uint64_t version = src->version;
         for (Py_ssize_t i = 0; src->ma_keys != NULL && i < src->ma_keys->dk_nentries; ++i) {
             IdentityEntry entry = iddict_entries(src->ma_keys)[i];
             if (entry.me_key == NULL) {
@@ -521,7 +520,7 @@ iddict_update_from_object(PyObject *self, PyObject *source)
             if (iddict_ass_subscript(self, entry.me_key, entry.me_value) < 0) {
                 return -1;
             }
-            if (src->_ma_watcher_tag != version) {
+            if (src->version != version) {
                 PyErr_SetString(PyExc_RuntimeError, "IdentityDict changed during update");
                 return -1;
             }
@@ -790,8 +789,8 @@ iddict_richcompare(PyObject *left, PyObject *right, int op)
         return PyBool_FromLong(op == Py_NE);
     }
 
-    uint64_t a_version = a->_ma_watcher_tag;
-    uint64_t b_version = b->_ma_watcher_tag;
+    uint64_t a_version = a->version;
+    uint64_t b_version = b->version;
     for (Py_ssize_t i = 0; a->ma_keys != NULL && i < a->ma_keys->dk_nentries; ++i) {
         IdentityEntry entry = iddict_entries(a->ma_keys)[i];
         if (entry.me_key == NULL) {
@@ -808,7 +807,7 @@ iddict_richcompare(PyObject *left, PyObject *right, int op)
         if (equal < 0) {
             return NULL;
         }
-        if (a->_ma_watcher_tag != a_version || b->_ma_watcher_tag != b_version) {
+        if (a->version != a_version || b->version != b_version) {
             PyErr_SetString(PyExc_RuntimeError, "IdentityDict mutated during comparison");
             return NULL;
         }
@@ -968,25 +967,7 @@ static PyTypeObject IdentityDictType = {
     .tp_new = iddict_new,
 };
 
-int idset_check_layout(void);
 int idset_ready(PyObject *module, PyObject *abc);
-
-static int
-iddict_check_layout(void)
-{
-#define SAME_OFFSET(member) \
-    (offsetof(IdentityDictObject, member) == offsetof(PyDictObject, member))
-    if (sizeof(IdentityDictObject) != sizeof(PyDictObject) ||
-        PyDict_Type.tp_basicsize != (Py_ssize_t)sizeof(IdentityDictObject) ||
-        PyDict_Type.tp_itemsize != 0 ||
-        !SAME_OFFSET(ob_base) || !SAME_OFFSET(ma_used) || !SAME_OFFSET(_ma_watcher_tag) ||
-        !SAME_OFFSET(ma_keys) || !SAME_OFFSET(ma_values)) {
-        PyErr_SetString(PyExc_ImportError, "IdentityDict layout differs from CPython dict");
-        return -1;
-    }
-#undef SAME_OFFSET
-    return 0;
-}
 
 static struct PyModuleDef identity_module = {
     PyModuleDef_HEAD_INIT,
@@ -997,9 +978,6 @@ static struct PyModuleDef identity_module = {
 PyMODINIT_FUNC
 PyInit__identity(void)
 {
-    if (iddict_check_layout() < 0 || idset_check_layout() < 0) {
-        return NULL;
-    }
     PyObject *module = PyModule_Create(&identity_module);
     if (module == NULL) {
         return NULL;

@@ -10,18 +10,18 @@ The native extensions depend on CPython layouts and are built per minor version.
 - `CaseFoldDict`, `FrozenCaseFoldDict`, `CaseFoldSet`, and `FrozenCaseFoldSet` support Unicode case-folded lookups.
 - `SequenceProxy`, `SetProxy`, and `MappingProxy` provide live read-only views of their backing containers.
 
-`IdentityDict` embeds CPython's `PyDictObject` and uses a compact insertion-ordered
-identity table. Probing compares object pointers directly. The table owns
-references to both keys and values, and its views iterate the entries in place.
+`IdentityDict` uses a compact insertion-ordered identity table. Probing
+compares object pointers directly. The table owns references to both keys and
+values, and its views iterate the entries in place.
 
-`IdentitySet` embeds CPython's `PySetObject` and stores members in its `setentry`
-slots. Probing compares object pointers directly.
+`IdentitySet` stores one object pointer per table slot and derives the hash
+from that pointer. Probing compares object pointers directly.
 Iteration order is unspecified, and `pop()` removes an arbitrary member.
 Set operators take identity sets, identity keys views, sets, and frozensets on
 the right. The named set operations accept any iterable, with membership matched
 by identity. Comparisons support identity sets and identity keys views. Intersection
-between identity containers scans the smaller table where both operands expose
-identity membership.
+and `isdisjoint()` between identity containers scan the cheaper table where
+both operands expose identity membership.
 
 A new `OrderedDict` entry normally goes at the end. Use
 `insert_before(anchor, key, value)` or `insert_after(anchor, key, value)` to choose
@@ -60,7 +60,10 @@ Frozen containers expose their immutable `frozendict` or `frozenset` storage.
 `SetProxy` delegates set operators and comparisons to its backing set.
 Results have the type and semantics supplied by the operands. The proxies
 retain their backing containers and reflect changes to them. Views are
-shallow, so values are shared with their source.
+shallow, so values are shared with their source. **Proxies do not provide
+security isolation.** Pass a suitable copy or snapshot across trust boundaries.
+
+See the [public API and complexity reference](docs/api.md) for operation semantics.
 
 To build from source, install a C compiler compatible with your CPython distribution.
 For local development, run `uv sync --frozen` and `uv run pytest`. The editable

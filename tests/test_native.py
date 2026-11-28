@@ -3,6 +3,7 @@ import pickle
 import weakref
 from collections.abc import Mapping, Reversible, Sequence, Set
 from copy import copy
+from ctypes import c_ssize_t, py_object, pythonapi
 from operator import length_hint
 from types import MappingProxyType
 from typing import cast
@@ -309,6 +310,29 @@ def test_set_proxy_preserves_backing_isdisjoint_semantics() -> None:
     assert not proxy.isdisjoint([first])
 
 
+def test_set_proxy_isdisjoint_unwraps_the_other_proxy() -> None:
+    other = {2}
+
+    class CheckingSet(set[int]):
+        def isdisjoint(self, argument: object, /) -> bool:
+            assert argument is other
+            return True
+
+    assert SetProxy(CheckingSet([1])).isdisjoint(SetProxy(other))
+
+
+def test_sequence_proxy_c_slot_adjusts_negative_indices_once() -> None:
+    getitem = pythonapi.PySequence_GetItem
+    getitem.argtypes = (py_object, c_ssize_t)
+    getitem.restype = py_object
+
+    proxy = SequenceProxy(SequenceProxy([1, 2, 3]))
+    assert getitem(proxy, -1) == 3
+    assert getitem(proxy, -3) == 1
+    with pytest.raises(IndexError):
+        getitem(proxy, -4)
+
+
 def test_proxy_ownership_is_visible_to_gc() -> None:
     class Source(list[object]):
         pass
@@ -552,12 +576,6 @@ def test_ordered_node_index_handles_hash_collisions_and_deletion() -> None:
         keys[9],
     ]
     assert next(iter(mapping)) is keys[1]
-
-
-def test_identity_container_types_match_native_basic_sizes() -> None:
-    assert IdentityDict.__basicsize__ == dict.__basicsize__
-    assert IdentitySet.__basicsize__ == set.__basicsize__
-    assert IdentitySet.__weakrefoffset__ == set.__weakrefoffset__
 
 
 def test_identity_table_can_copy_after_widening_indices() -> None:
