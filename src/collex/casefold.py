@@ -42,6 +42,7 @@ def _iter_folded(values: Iterable[str]) -> Iterable[str]:
     if isinstance(values, _CaseFoldSetOperations):
         return values._storage
 
+    # Create the iterator only when the set operation reaches this operand.
     def generator() -> Iterator[str]:
         yield from map(_fold, values)
 
