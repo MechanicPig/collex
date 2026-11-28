@@ -356,12 +356,10 @@ class CaseFoldDict[VT](MutableMapping[str, VT]):
 class FrozenCaseFoldDict[VT](Mapping[str, VT]):
     """An owned, read-only snapshot with Unicode case-folded key lookup."""
 
-    __slots__ = ('_data',)
-    _data: frozendict[str, VT]
-
-    def __init__(self, entries: Mapping[str, VT] = frozendict(), /) -> None:
+    def __init__(self, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> None:
+        normalized = CaseFoldDict(other, **kwargs)
         # Pyright 1.1.414 bundles a stale frozendict constructor stub.
-        self._data = frozendict({key.casefold(): value for key, value in entries.items()})  # pyright: ignore[reportCallIssue]
+        self._data = frozendict(normalized._data)  # noqa: SLF001  # pyright: ignore[reportCallIssue]
 
     def __getstate__(self) -> list[frozendict[str, VT]]:
         return [self._data]

@@ -5,6 +5,7 @@ import pytest
 
 from collex import (
     CaseFoldDict,
+    FrozenCaseFoldDict,
     FrozenCaseFoldSet,
     IdentityDict,
 )
@@ -179,6 +180,18 @@ def test_case_fold_dict_copy_and_update_keep_independent_storage() -> None:
     assert branch.pop('SECOND', default=None) == 2
     assert len(branch) == 1
     assert repr(branch) == "CaseFoldDict({'first': 3})"
+
+
+def test_frozen_case_fold_dict_accepts_case_fold_dict_constructor_inputs() -> None:
+    pairs = [('Straße', 1), ('STRASSE', 2)]
+    mutable = CaseFoldDict(pairs, EVEREST=3, Strasse=4)
+    frozen = FrozenCaseFoldDict(iter(pairs), EVEREST=3, Strasse=4)
+    assert list(frozen.items()) == list(mutable.items()) == [('strasse', 4), ('everest', 3)]
+    assert FrozenCaseFoldDict(EVEREST=3)['everest'] == 3
+
+    snapshot = FrozenCaseFoldDict(mutable, EVEREST=5)
+    mutable['EVEREST'] = 6
+    assert snapshot['everest'] == 5
 
 
 def test_frozen_case_fold_set() -> None:
