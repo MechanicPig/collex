@@ -1,5 +1,6 @@
 from abc import abstractmethod
 from collections.abc import (
+    Container,
     ItemsView,
     Iterable,
     Iterator,
@@ -36,6 +37,14 @@ def _fold(value: str) -> str:
         return cast(_CaseFoldable[str], value).casefold()
     except AttributeError, TypeError:
         raise TypeError(f'{type(value).__name__!r} object is not case-foldable') from None
+
+
+def _contains_folded(storage: Container[str], value: object, /) -> bool:
+    try:
+        folded = cast(_CaseFoldable[str], value).casefold()
+    except AttributeError, TypeError:
+        return False
+    return folded in storage
 
 
 def _iter_folded(values: Iterable[str]) -> Iterable[str]:
@@ -98,7 +107,7 @@ class _CaseFoldSet[S: set[str] | frozenset[str]](_CaseFoldSetOperations):
         return self._data
 
     def __contains__(self, value: object, /) -> bool:
-        return isinstance(value, str) and value.casefold() in self._data
+        return _contains_folded(self._storage, value)
 
     def __iter__(self, /) -> Iterator[str]:
         return iter(self._data)
@@ -277,11 +286,7 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
     def __contains__(self, key: object, /) -> bool:
         if type(self) is not FrozenCaseFoldDict and isinstance(self, FrozenCaseFoldDict):
             return super().__contains__(key)
-        try:
-            key = cast(_CaseFoldable[object], key).casefold()
-        except AttributeError, TypeError:
-            return False
-        return key in self._storage
+        return _contains_folded(self._storage, key)
 
     @overload
     def get(self, key: str, /) -> VT | None: ...

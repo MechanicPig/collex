@@ -148,6 +148,16 @@ def test_case_fold_dict_accepts_case_foldable_keys() -> None:
     assert values.pop(key) == 'value'  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize('factory', [CaseFoldSet, FrozenCaseFoldSet])
+def test_case_fold_set_contains_case_foldable_objects(
+    factory: Callable[[list[str]], CaseFoldSet | FrozenCaseFoldSet],
+) -> None:
+    values = factory(['Straße'])
+    assert CaseFoldableKey('STRASSE') in values
+    assert CaseFoldableKey('missing') not in values
+    assert object() not in values
+
+
 def test_case_fold_dict_handles_non_case_foldable_keys_as_mapping_keys() -> None:
     values: CaseFoldDict[str] = CaseFoldDict()
     key = object()
