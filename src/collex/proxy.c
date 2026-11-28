@@ -379,22 +379,6 @@ static PyTypeObject SetProxyType = {
     .tp_new = set_new,
 };
 
-static int
-register_proxy(PyObject *abc, const char *name, PyTypeObject *type)
-{
-    PyObject *base = PyObject_GetAttrString(abc, name);
-    if (base == NULL) {
-        return -1;
-    }
-    PyObject *registered = PyObject_CallMethod(base, "register", "O", type);
-    Py_DECREF(base);
-    if (registered == NULL) {
-        return -1;
-    }
-    Py_DECREF(registered);
-    return 0;
-}
-
 static struct PyModuleDef proxy_module = {
     PyModuleDef_HEAD_INIT,
     .m_name = "_proxy",
@@ -408,13 +392,10 @@ PyInit__proxy(void)
     if (module == NULL) {
         return NULL;
     }
-    PyObject *abc = PyImport_ImportModule("collections.abc");
-    if (abc == NULL || PyType_Ready(&ProxyIteratorType) < 0 ||
+    if (PyType_Ready(&ProxyIteratorType) < 0 ||
         PyModule_AddType(module, &SequenceProxyType) < 0 ||
-        PyModule_AddType(module, &SetProxyType) < 0 ||
-        register_proxy(abc, "Sequence", &SequenceProxyType) < 0) {
+        PyModule_AddType(module, &SetProxyType) < 0) {
         Py_CLEAR(module);
     }
-    Py_XDECREF(abc);
     return module;
 }

@@ -409,3 +409,13 @@ def test_identity_compact_copy_owns_entries_and_keeps_source_order() -> None:
     original.clear()
     assert list(map(id, copied)) == list(map(id, keys))
     assert list(copied.values()) == members
+
+
+def test_proxy_module_exports_the_public_types() -> None:
+    from collex import proxy
+
+    assert proxy.MappingProxy is MappingProxy
+    assert proxy.SequenceProxy is SequenceProxy
+    assert proxy.SetProxy is SetProxy
+    assert issubclass(proxy.SequenceProxy, Sequence)
+    assert issubclass(proxy.SetProxy, Collection)
