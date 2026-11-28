@@ -3,6 +3,7 @@ import pickle
 import weakref
 from collections.abc import Mapping, Reversible, Sequence, Set
 from copy import copy
+from operator import length_hint
 from types import MappingProxyType
 from typing import cast
 
@@ -311,13 +312,20 @@ def test_identity_dict_never_calls_key_hash_or_equality() -> None:
     assert list(mapping) == [second]
 
 
-def test_sequence_proxy_keeps_source_iteration_private() -> None:
+def test_proxies_preserve_source_iterator_protocol() -> None:
     source = [1, 2]
-    iterator = iter(SequenceProxy(source))
-    with pytest.raises(TypeError):
-        pickle.dumps(iterator)
+    proxy = SequenceProxy(source)
+    iterator = iter(proxy)
+    assert type(iterator) is type(iter(source))
     source.append(3)
+    assert length_hint(iterator) == 3
     assert list(iterator) == [1, 2, 3]
+    assert type(reversed(proxy)) is type(reversed(source))
+
+    members = {1, 2}
+    member_iterator = iter(SetProxy(members))
+    assert type(member_iterator) is type(iter(members))
+    assert length_hint(member_iterator) == 2
 
 
 def test_sequence_proxy_delegates_sequence_specific_search() -> None:

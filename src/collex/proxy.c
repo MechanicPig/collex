@@ -73,52 +73,15 @@ sequenceproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 }
 
 static PyObject *
-proxy_iterator_next(ProxyObject *iterator)
-{
-    if (iterator->wrapped == NULL) {
-        return NULL;
-    }
-    return PyIter_Next(iterator->wrapped);
-}
-
-static PyTypeObject ProxyIteratorType = {
-    PyVarObject_HEAD_INIT(NULL, 0)
-    .tp_name = "collex._native._ProxyIterator",
-    .tp_basicsize = sizeof(ProxyObject),
-    .tp_dealloc = (destructor)proxy_dealloc,
-    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_DISALLOW_INSTANTIATION,
-    .tp_traverse = (traverseproc)proxy_traverse,
-    .tp_clear = (inquiry)proxy_clear,
-    .tp_iter = PyObject_SelfIter,
-    .tp_iternext = (iternextfunc)proxy_iterator_next,
-};
-
-static PyObject *
-proxy_wrap_iterator(PyObject *source)
-{
-    if (source == NULL) {
-        return NULL;
-    }
-    // For example, reducing a raw list iterator exposes the backing list.
-    ProxyObject *iterator = (ProxyObject *)ProxyIteratorType.tp_alloc(&ProxyIteratorType, 0);
-    if (iterator == NULL) {
-        Py_DECREF(source);
-        return NULL;
-    }
-    iterator->wrapped = source;
-    return (PyObject *)iterator;
-}
-
-static PyObject *
 proxy_iter(ProxyObject *proxy)
 {
-    return proxy_wrap_iterator(PyObject_GetIter(proxy->wrapped));
+    return PyObject_GetIter(proxy->wrapped);
 }
 
 static PyObject *
 sequenceproxy_reversed(ProxyObject *proxy, PyObject *ignored)
 {
-    return proxy_wrap_iterator(PyObject_CallOneArg((PyObject *)&PyReversed_Type, proxy->wrapped));
+    return PyObject_CallOneArg((PyObject *)&PyReversed_Type, proxy->wrapped);
 }
 
 static Py_ssize_t
@@ -367,7 +330,6 @@ PyInit__proxy(void)
     proxy_state *state = PyModule_GetState(module);
     state->set_abc = PyImport_ImportModuleAttrString("collections.abc", "Set");
     if (state->set_abc == NULL ||
-        PyType_Ready(&ProxyIteratorType) < 0 ||
         PyModule_AddType(module, &SequenceProxyType) < 0 ||
         PyModule_AddType(module, &SetProxyType) < 0) {
         Py_CLEAR(module);
