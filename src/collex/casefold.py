@@ -392,8 +392,6 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT], MutableMapping[str, VT]):
     def setdefault(self, key: str, default: VT, /) -> VT: ...
 
     def setdefault[T](self: CaseFoldDict[T], key: str, default: T | None = None, /) -> T | None:
-        if type(self) is not CaseFoldDict:
-            return super().setdefault(key, cast(T, default))
         return self._data.setdefault(_fold(key), cast(T, default))
 
     @overload

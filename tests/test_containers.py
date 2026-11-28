@@ -184,6 +184,19 @@ def test_case_fold_dict_pop_distinguishes_missing_default_from_none() -> None:
         values.pop('missing')
 
 
+def test_case_fold_dict_setdefault_uses_storage_for_subclasses() -> None:
+    class WithExtraKey(CaseFoldDict[int | None]):
+        def __getitem__(self, key: str, /) -> int | None:
+            return 2 if key == 'extra' else super().__getitem__(key)
+
+    mapping = WithExtraKey()
+    assert mapping.setdefault('extra') is None
+    assert mapping.setdefault('EXTRA', 1) is None
+    assert mapping.setdefault('Straße', 3) == 3
+    assert mapping.setdefault('STRASSE', 4) == 3
+    assert dict(mapping.items()) == {'extra': None, 'strasse': 3}
+
+
 def test_case_fold_dict_copy_and_update_keep_independent_storage() -> None:
     original = CaseFoldDict({'First': 1})
     branch = original.copy()
@@ -273,6 +286,30 @@ def test_frozen_case_fold_set() -> None:
     assert hash(values) == hash(frozenset({'strasse', 'everest'}))
     with pytest.raises(TypeError, match='not case-foldable'):
         FrozenCaseFoldSet([1])  # type: ignore[list-item]
+
+
+def test_frozen_case_fold_set_named_operations_and_augmented_assignment() -> None:
+    members = FrozenCaseFoldSet(['Straße', 'Everest'])
+    other = CaseFoldSet(['STRASSE', 'Celeste'])
+
+    for result, expected in (
+        (members.union(other, ['SUMMIT']), {'strasse', 'everest', 'celeste', 'summit'}),
+        (members.intersection(other, ['STRASSE']), {'strasse'}),
+        (members.difference(other, ['MOUNTAIN']), {'everest'}),
+        (members.symmetric_difference(other), {'everest', 'celeste'}),
+        (members | other, {'strasse', 'everest', 'celeste'}),
+    ):
+        assert type(result) is FrozenCaseFoldSet
+        assert result == expected
+
+    alias = members
+    members |= other
+    members &= frozenset({'STRASSE', 'Celeste'})
+    members -= {'STRASSE'}
+    members ^= {'EVEREST'}
+    assert type(members) is FrozenCaseFoldSet
+    assert members == {'celeste', 'everest'}
+    assert alias == {'strasse', 'everest'}
 
 
 @pytest.mark.parametrize('factory', [CaseFoldSet, FrozenCaseFoldSet])
