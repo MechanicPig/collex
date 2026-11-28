@@ -41,7 +41,11 @@ def _fold(value: str) -> str:
 def _iter_folded(values: Iterable[str]) -> Iterable[str]:
     if isinstance(values, _CaseFoldSetOperations):
         return values._storage
-    return map(_fold, values)
+
+    def generator() -> Iterator[str]:
+        yield from map(_fold, values)
+
+    return generator()
 
 
 def _folded(values: Iterable[str]) -> _FoldedMembers:

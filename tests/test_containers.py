@@ -306,6 +306,26 @@ def test_mutable_case_fold_set_updates_without_rebinding() -> None:
     assert not members
 
 
+def test_case_fold_set_intersection_waits_to_iterate_later_operands() -> None:
+    started: list[str] = []
+
+    def first() -> Iterator[str]:
+        started.append('first')
+        yield 'A'
+
+    class Broken:
+        def __iter__(self) -> Iterator[str]:
+            started.append('second')
+            raise RuntimeError('broken operand')
+
+    members = CaseFoldSet(['a', 'b'])
+    with pytest.raises(RuntimeError, match='broken operand'):
+        members.intersection_update(first(), Broken())
+
+    assert started == ['first', 'second']
+    assert members == {'a', 'b'}
+
+
 @pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
 def test_case_fold_key_view_results_keep_folded_membership(
     factory: Callable[[dict[str, int]], CaseFoldDict[int] | FrozenCaseFoldDict[int]],
