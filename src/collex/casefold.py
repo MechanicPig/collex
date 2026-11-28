@@ -44,8 +44,8 @@ def _fold(value: object) -> str:
 
 def _contains_folded(storage: Container[str], value: object, /) -> bool:
     try:
-        folded = _fold(value)
-    except TypeError:
+        folded = cast(_CaseFoldable, value).casefold()
+    except AttributeError, TypeError:
         return False
     return folded in storage
 
@@ -68,8 +68,8 @@ def _iter_casefoldable(values: Iterable[object]) -> Iterable[str]:
     def generator() -> Iterator[str]:
         for value in values:
             try:
-                folded = _fold(value)
-            except TypeError:
+                folded = cast(_CaseFoldable, value).casefold()
+            except AttributeError, TypeError:
                 continue
             yield folded
 
@@ -319,8 +319,8 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
 
     def __getitem__(self, key: str, /) -> VT:
         try:
-            folded = _fold(key)
-        except TypeError:
+            folded = key.casefold()
+        except AttributeError, TypeError:
             raise KeyError(key) from None
         return self._data[folded]
 
@@ -343,8 +343,8 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
 
     def get[T](self, key: str, /, default: T = None) -> VT | T:
         try:
-            key = _fold(key)
-        except TypeError:
+            key = key.casefold()
+        except AttributeError, TypeError:
             return default
         return self._data.get(key, default)
 
@@ -388,8 +388,8 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT], MutableMapping[str, VT]):
 
     def __delitem__(self, key: str, /) -> None:
         try:
-            folded = _fold(key)
-        except TypeError:
+            folded = key.casefold()
+        except AttributeError, TypeError:
             raise KeyError(key) from None
         del self._data[folded]
 
@@ -426,8 +426,8 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT], MutableMapping[str, VT]):
 
     def pop[T](self, key: str, /, default: T | _MISSING = _MISSING) -> VT | T:
         try:
-            key = _fold(key)
-        except TypeError:
+            key = key.casefold()
+        except AttributeError, TypeError:
             if default is _MISSING:
                 raise KeyError(key) from None
             return default
@@ -598,10 +598,10 @@ class _CaseFoldItems[V](ItemsView[str, V]):
             return False
         key, value = item
         try:
-            key = _fold(key)
-        except TypeError:
+            folded = cast(_CaseFoldable, key).casefold()
+        except AttributeError, TypeError:
             return False
-        return (key, value) in self._data
+        return (folded, value) in self._data
 
     def __iter__(self) -> Iterator[tuple[str, V]]:
         return iter(self._data)
