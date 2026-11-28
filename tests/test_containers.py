@@ -1,5 +1,5 @@
 import operator
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Set as AbstractSet
 from dataclasses import dataclass
 
 import pytest
@@ -252,6 +252,28 @@ def test_case_fold_set_superset_uses_native_membership_for_set_proxy() -> None:
             return isinstance(other, str) and other == 'strasse'
 
     assert CaseFoldSet(['Straße']) >= SetProxy({Equivalent()})
+
+
+def test_case_fold_set_comparison_passes_native_members_to_other_operand() -> None:
+    seen: list[AbstractSet[object]] = []
+
+    class OtherSet(AbstractSet[str]):
+        def __contains__(self, value: object, /) -> bool:
+            return False
+
+        def __iter__(self) -> Iterator[str]:
+            return iter(())
+
+        def __len__(self) -> int:
+            return 0
+
+        def __le__(self, other: AbstractSet[object], /) -> bool:
+            seen.append(other)
+            return False
+
+    assert not CaseFoldSet(['Straße']) >= OtherSet()
+    assert len(seen) == 1 and type(seen[0]) is set
+    assert seen[0] == {'strasse'}
 
 
 def test_mutable_case_fold_set_updates_without_rebinding() -> None:

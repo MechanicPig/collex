@@ -1,6 +1,5 @@
 from abc import abstractmethod
 from collections.abc import (
-    Callable,
     ItemsView,
     Iterable,
     Iterator,
@@ -12,7 +11,6 @@ from collections.abc import (
     ValuesView,
 )
 from itertools import repeat
-from operator import eq, ge, gt, le, lt
 from reprlib import recursive_repr
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Protocol, Self, cast, overload
@@ -27,7 +25,6 @@ _MISSING = sentinel('_MISSING')
 type _Item[T] = tuple[str, T]
 type _UpdateSource[T] = SupportsKeysAndGetItem[str, T] | Iterable[_Item[T]]
 type _FoldedMembers = set[str] | frozenset[str] | KeysView[str]
-type _Comparable = AbstractSet[object] | int
 
 
 class _CaseFoldable[T](Protocol):
@@ -53,6 +50,10 @@ def _folded(values: Iterable[str]) -> _FoldedMembers:
     return set(map(_fold, values))
 
 
+def _comparison_members(other: AbstractSet[object]) -> AbstractSet[object]:
+    return other._members if isinstance(other, _CaseFoldSetOperations) else other
+
+
 class _CaseFoldSetOperations(AbstractSet[str]):
     __slots__ = ()
 
@@ -60,40 +61,22 @@ class _CaseFoldSetOperations(AbstractSet[str]):
     @abstractmethod
     def _members(self) -> _FoldedMembers: ...
 
-    def _compare(
-        self,
-        other: object,
-        relation: Callable[[_Comparable, _Comparable], bool],
-        *,
-        reverse: bool = False,
-    ) -> bool:
-        if not isinstance(other, AbstractSet):
-            return NotImplemented
-        members = self._members
-        if isinstance(other, _CaseFoldSetOperations):
-            return relation(members, other._members)
-        if type(other) is set or type(other) is frozenset:
-            return relation(members, other)
-        if not relation(len(members), len(other)):
-            return False
-        if reverse:
-            return all(value in members for value in other)
-        return all(value in other for value in members)
-
     def __eq__(self, other: object, /) -> bool:
-        return self._compare(other, eq)
+        if isinstance(other, _CaseFoldSetOperations):
+            other = other._members
+        return self._members == other
 
     def __le__(self, other: AbstractSet[object], /) -> bool:
-        return self._compare(other, le)
+        return self._members <= _comparison_members(other)
 
     def __lt__(self, other: AbstractSet[object], /) -> bool:
-        return self._compare(other, lt)
+        return self._members < _comparison_members(other)
 
     def __ge__(self, other: AbstractSet[object], /) -> bool:
-        return self._compare(other, ge, reverse=True)
+        return self._members >= _comparison_members(other)
 
     def __gt__(self, other: AbstractSet[object], /) -> bool:
-        return self._compare(other, gt, reverse=True)
+        return self._members > _comparison_members(other)
 
     def isdisjoint(self, other: Iterable[object], /) -> bool:
         if isinstance(other, _CaseFoldSetOperations):
