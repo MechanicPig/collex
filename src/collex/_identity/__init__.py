@@ -1,3 +1,4 @@
-from ._collections import IdentityDict, IdentitySet  # pyright: ignore[reportMissingImports]
-
-__all__ = ['IdentityDict', 'IdentitySet']
+from ._collections import (  # pyright: ignore[reportMissingImports]
+    IdentityDict as IdentityDict,
+    IdentitySet as IdentitySet,
+)

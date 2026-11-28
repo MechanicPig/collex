@@ -1,5 +1,4 @@
-from collections.abc import Iterator, Sequence
-from collections.abc import Set as AbstractSet
+from collections.abc import Iterator, Sequence, Set as AbstractSet
 from typing import assert_type
 
 from collex import (

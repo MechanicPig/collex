@@ -5,15 +5,13 @@ from collections.abc import (
     KeysView,
     MutableMapping,
     MutableSet,
+    Set as AbstractSet,
     ValuesView,
 )
-from collections.abc import Set as AbstractSet
 from types import MappingProxyType
 from typing import Self, overload
 
 from _typeshed import SupportsKeysAndGetItem
-
-__all__ = ['IdentityDict', 'IdentitySet']
 
 type _Source[K, V] = SupportsKeysAndGetItem[K, V] | Iterable[tuple[K, V]]
 

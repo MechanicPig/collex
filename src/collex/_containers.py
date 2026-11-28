@@ -6,9 +6,9 @@ from collections.abc import (
     KeysView,
     Mapping,
     MutableMapping,
+    Set as AbstractSet,
     ValuesView,
 )
-from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from itertools import repeat
 from reprlib import recursive_repr
@@ -18,12 +18,16 @@ from typing import TYPE_CHECKING, Any, Protocol, Self, cast, overload
 from ._ordered import OrderedDict  # pyright: ignore[reportMissingModuleSource]
 
 if TYPE_CHECKING:
-    from _collections_abc import dict_items as _DictItems
-    from _collections_abc import dict_keys as _DictKeys
-    from _collections_abc import dict_values as _DictValues
-    from collections import _odict_items as _OrderedItems
-    from collections import _odict_keys as _OrderedKeys
-    from collections import _odict_values as _OrderedValues
+    from _collections_abc import (
+        dict_items as _DictItems,
+        dict_keys as _DictKeys,
+        dict_values as _DictValues,
+    )
+    from collections import (
+        _odict_items as _OrderedItems,
+        _odict_keys as _OrderedKeys,
+        _odict_values as _OrderedValues,
+    )
 
     from _typeshed import SupportsKeysAndGetItem
 else:

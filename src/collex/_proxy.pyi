@@ -1,5 +1,4 @@
-from collections.abc import Collection, Iterator, Sequence
-from collections.abc import Set as AbstractSet
+from collections.abc import Collection, Iterator, Sequence, Set as AbstractSet
 from typing import Self, SupportsIndex, overload
 
 class SequenceProxy[T](Sequence[T]):
