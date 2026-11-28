@@ -826,12 +826,13 @@ set_isdisjoint(IdentitySetObject *self, PyObject *other)
 static PyObject *
 set_binary(PyObject *left, PyObject *right, enum set_operation operation, int inplace)
 {
-    if (!operator_accepts(is_identity_set(left) ? right : left)) {
+    /* Decline reflected calls that would change the left operand's set semantics. */
+    if (!is_identity_set(left) || !operator_accepts(right)) {
         Py_RETURN_NOTIMPLEMENTED;
     }
 
+    IdentitySetObject *self = (IdentitySetObject *)left;
     if (inplace) {
-        IdentitySetObject *self = (IdentitySetObject *)left;
         PyObject *result;
         switch (operation) {
             case SET_UNION:
@@ -851,14 +852,9 @@ set_binary(PyObject *left, PyObject *right, enum set_operation operation, int in
         Py_DECREF(result);
         return Py_NewRef(left);
     }
-    IdentitySetObject *a = as_identity_set(left);
-    if (a == NULL) {
-        return NULL;
-    }
     IdentitySetObject *b = as_identity_set(right);
-    IdentitySetObject *result = b == NULL ? NULL : set_combine(a, b, operation);
+    IdentitySetObject *result = b == NULL ? NULL : set_combine(self, b, operation);
     Py_XDECREF(b);
-    Py_DECREF(a);
     return (PyObject *)result;
 }
 
@@ -1214,15 +1210,11 @@ set_difference_update(IdentitySetObject *self, PyObject *args)
 static PyObject *
 set_union_operator(PyObject *left, PyObject *right)
 {
-    /* The binary slot also runs for reflected calls with the native set first. */
-    if (!is_identity_set(left)) {
-        Py_RETURN_NOTIMPLEMENTED;
-    }
     return set_binary(left, right, SET_UNION, 0);
 }
 
 static PyObject *
-set_reflected_union(PyObject *self, PyObject *other)
+set_reflected_operator(PyObject *self, PyObject *other)
 {
     Py_RETURN_NOTIMPLEMENTED;
 }
@@ -1271,8 +1263,11 @@ set_symmetric_difference_operator_inplace(PyObject *left, PyObject *right)
 
 static PyMethodDef set_methods[] = {
     {"__class_getitem__", Py_GenericAlias, METH_O | METH_CLASS, NULL},
+    {"__rand__", set_reflected_operator, METH_O | METH_COEXIST, NULL},
     {"__reduce__", set_reduce, METH_NOARGS, NULL},
-    {"__ror__", set_reflected_union, METH_O | METH_COEXIST, NULL},
+    {"__ror__", set_reflected_operator, METH_O | METH_COEXIST, NULL},
+    {"__rsub__", set_reflected_operator, METH_O | METH_COEXIST, NULL},
+    {"__rxor__", set_reflected_operator, METH_O | METH_COEXIST, NULL},
     {"__setstate__", set_setstate, METH_O, NULL},
     {"__sizeof__", set_table_sizeof, METH_NOARGS, "Size of the object and its table."},
     {"add", (PyCFunction)set_add, METH_O, "Add an object by identity."},

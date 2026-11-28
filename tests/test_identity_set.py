@@ -1,3 +1,4 @@
+import operator
 from collections.abc import Callable, Iterator, MutableSet
 from copy import copy
 from pickle import dumps, loads
@@ -113,24 +114,40 @@ def test_identity_set_interoperates_with_set_operands_and_proxy() -> None:
     a, b = object(), object()
     values = IdentitySet([a])
     assert values | {b} == IdentitySet([a, b])
-    assert {b} - values == IdentitySet([b])
+    assert values & {a, b} == IdentitySet([a])
+    assert values - {b} == IdentitySet([a])
+    assert values ^ {a, b} == IdentitySet([b])
     assert values <= {a, b}
     assert values != {a}
     assert (SetProxy(values) | {b}) == IdentitySet([a, b])
 
 
 @pytest.mark.parametrize('factory', [set, frozenset])
-def test_identity_set_declines_reflected_union(factory: Callable[[list[object]], object]) -> None:
+@pytest.mark.parametrize(
+    ('name', 'binary', 'inplace'),
+    [
+        ('__ror__', operator.or_, operator.ior),
+        ('__rand__', operator.and_, operator.iand),
+        ('__rsub__', operator.sub, operator.isub),
+        ('__rxor__', operator.xor, operator.ixor),
+    ],
+)
+def test_identity_set_declines_reflected_operators(
+    factory: Callable[[list[object]], object],
+    name: str,
+    binary: Callable[[object, object], object],
+    inplace: Callable[[object, object], object],
+) -> None:
     a, b = object(), object()
     left = factory([a])
     right = IdentitySet([b])
-    reflected_union = getattr(right, '__ror__')
-    assert reflected_union(left) is NotImplemented
-    assert reflected_union(IdentitySet([a])) is NotImplemented
+    reflected = getattr(right, name)
+    assert reflected(left) is NotImplemented
+    assert reflected(IdentitySet([a])) is NotImplemented
     with pytest.raises(TypeError):
-        _ = left | right  # pyright: ignore[reportOperatorIssue]
+        binary(left, right)
     with pytest.raises(TypeError):
-        left |= right  # pyright: ignore[reportOperatorIssue]
+        inplace(left, right)
     assert left == factory([a])
 
 
