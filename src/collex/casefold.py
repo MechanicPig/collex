@@ -82,7 +82,7 @@ class _CaseFoldSetOperations[R: AbstractSet[str]](AbstractSet[str]):
         if not relation(len(members), len(other)):
             return False
         if reverse:
-            return all(isinstance(value, str) and value in members for value in other)
+            return all(value in members for value in other)
         return all(value in other for value in members)
 
     def __eq__(self, other: object, /) -> bool:

@@ -9,6 +9,7 @@ from collex import (
     FrozenCaseFoldDict,
     FrozenCaseFoldSet,
     IdentityDict,
+    SetProxy,
 )
 
 
@@ -237,6 +238,17 @@ def test_case_fold_set_comparisons_and_algebra(
     for result, expected in results:
         assert type(result) is type(members)
         assert result == expected
+
+
+def test_case_fold_set_superset_uses_native_membership_for_set_proxy() -> None:
+    class Equivalent:
+        def __hash__(self) -> int:
+            return hash('strasse')
+
+        def __eq__(self, other: object) -> bool:
+            return isinstance(other, str) and other == 'strasse'
+
+    assert CaseFoldSet(['Straße']) >= SetProxy({Equivalent()})
 
 
 def test_mutable_case_fold_set_updates_without_rebinding() -> None:
