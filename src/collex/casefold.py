@@ -55,7 +55,7 @@ def _folded(values: Iterable[str]) -> _SetStorage:
     return set(map(_fold, values))
 
 
-def _unwrap_set(other: AbstractSet[object]) -> AbstractSet[object]:
+def _unwrap_set[T](other: T, /) -> T | _SetStorage:
     return other._storage if isinstance(other, _CaseFoldSetOperations) else other
 
 
@@ -67,9 +67,7 @@ class _CaseFoldSetOperations(AbstractSet[str]):
     def _storage(self) -> _SetStorage: ...
 
     def __eq__(self, other: object, /) -> bool:
-        if isinstance(other, _CaseFoldSetOperations):
-            other = other._storage
-        return self._storage == other
+        return self._storage == _unwrap_set(other)
 
     def __le__(self, other: AbstractSet[object], /) -> bool:
         return self._storage <= _unwrap_set(other)
@@ -257,6 +255,10 @@ class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
         return f'{type(self).__name__}({values})'
 
 
+def _unwrap_mapping(other: object, /) -> object:
+    return other._storage if isinstance(other, _CaseFoldMapping) else other
+
+
 class _CaseFoldMapping[VT](Mapping[str, VT]):
     @property
     @abstractmethod
@@ -270,9 +272,7 @@ class _CaseFoldMapping[VT](Mapping[str, VT]):
         return self._storage[key]
 
     def __eq__(self, other: object, /) -> bool:
-        if isinstance(other, _CaseFoldMapping):
-            other = other._storage
-        return self._storage == other
+        return self._storage == _unwrap_mapping(other)
 
     def __contains__(self, key: object, /) -> bool:
         if type(self) is not FrozenCaseFoldDict and isinstance(self, FrozenCaseFoldDict):
