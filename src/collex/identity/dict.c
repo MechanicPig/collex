@@ -267,7 +267,7 @@ iddict_lookup_entry(IdentityDictObject *self, PyObject *key)
     return index < 0 ? NULL : &iddict_entries(self->ma_keys)[index];
 }
 
-PyObject *
+static PyObject *
 iddict_value_ref(IdentityDictObject *self, PyObject *key)
 {
     IdentityEntry *entry = iddict_lookup_entry(self, key);
@@ -302,8 +302,8 @@ iddict_pop_at(IdentityDictObject *self, Py_ssize_t slot)
     return old.me_value;
 }
 
-static int
-iddict_table_discard(IdentityDictObject *self, PyObject *key)
+int
+iddict_discard(IdentityDictObject *self, PyObject *key)
 {
     if (self->ma_used != 0) {
         Py_ssize_t slot = iddict_find_slot(self, key);
@@ -315,10 +315,10 @@ iddict_table_discard(IdentityDictObject *self, PyObject *key)
     return 0;
 }
 
-int
+static int
 iddict_remove(IdentityDictObject *self, PyObject *key)
 {
-    if (iddict_table_discard(self, key)) {
+    if (iddict_discard(self, key)) {
         return 0;
     }
     iddict_key_error(key);

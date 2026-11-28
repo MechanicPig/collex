@@ -342,6 +342,45 @@ def test_identity_items_xor_cancels_matching_unhashable_entries() -> None:
     assert left.items() ^ right.items() == {('extra', 1)}
 
 
+def test_identity_view_difference_distinguishes_equal_keys() -> None:
+    x = tuple([1])
+    y = tuple([1])
+    assert x == y and x is not y
+    a = IdentityDict([(x, 0)])
+    b = IdentityDict([(y, 0)])
+
+    for left, right, foreign in (
+        (a.keys(), b.keys(), {y}),
+        (a.items(), b.items(), {(y, 0)}),
+    ):
+        assert left.isdisjoint(right)
+        assert left & right == set()
+        assert left - right == set(left)
+        assert right - left == set(right)
+        assert left ^ right == right ^ left == set(left)
+        assert left - foreign == set(left)
+        assert foreign - left == foreign
+        assert left ^ foreign == foreign ^ left == set(left)
+
+    assert next(iter(a.keys() - b.keys())) is x
+    assert next(iter(a.items() - b.items()))[0] is x
+    assert a.items() - [(x, 1)] == {(x, 0)}
+
+
+def test_identity_view_difference_cancels_before_hashing() -> None:
+    key: list[int] = []
+    a: IdentityDict[object, object] = IdentityDict([(key, []), ('extra', 1)])
+    b: IdentityDict[object, object] = IdentityDict([(key, [])])
+
+    assert a.keys() - b.keys() == a.keys() - [key, key] == {'extra'}
+    assert a.items() - b.items() == a.items() - [(key, []), (key, [])] == {('extra', 1)}
+    assert [key] - a.keys() == [(key, [])] - a.items() == set()
+    assert a.keys() ^ [key, key] == {'extra'}
+    assert a.items() ^ [(key, []), (key, [])] == {('extra', 1)}
+    with pytest.raises(TypeError, match='unhashable'):
+        _ = b.keys() - [object()]
+
+
 def test_ordered_adjacent_move_does_not_invalidate_iterator() -> None:
     mapping = OrderedDict(a=1, b=2, c=3, d=4)
     iterator = iter(mapping)

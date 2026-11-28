@@ -52,9 +52,8 @@ iddict_entries(IdentityDictKeysObject *keys)
     return (IdentityEntry *)(keys->dk_indices + iddict_index_bytes(keys));
 }
 
-PyObject *iddict_value_ref(IdentityDictObject *, PyObject *);
 IdentityDictObject *iddict_copy_exact(IdentityDictObject *);
-int iddict_remove(IdentityDictObject *, PyObject *);
+int iddict_discard(IdentityDictObject *, PyObject *);
 
 enum iddict_view_kind { IDENTITY_KEYS, IDENTITY_ITEMS, IDENTITY_VALUES };
 

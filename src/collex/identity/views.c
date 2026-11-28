@@ -314,14 +314,9 @@ iddict_view_isdisjoint(PyObject *self, PyObject *other)
 }
 
 static PyObject *
-iddict_view_intersection(PyObject *left, PyObject *right)
+iddict_view_select(PyObject *view, PyObject *iterable, int expected)
 {
-    if (!iddict_is_set_view(left)) {
-        PyObject *swap = left;
-        left = right;
-        right = swap;
-    }
-    PyObject *iterator = PyObject_GetIter(right);
+    PyObject *iterator = PyObject_GetIter(iterable);
     if (iterator == NULL) {
         return NULL;
     }
@@ -333,8 +328,8 @@ iddict_view_intersection(PyObject *left, PyObject *right)
     PyObject *item;
     int status;
     while ((status = PyIter_NextItem(iterator, &item)) > 0) {
-        int found = PySequence_Contains(left, item);
-        status = found == 1 ? PySet_Add(result, item) : found;
+        int found = PySequence_Contains(view, item);
+        status = found == expected ? PySet_Add(result, item) : found;
         Py_DECREF(item);
         if (status < 0) {
             break;
@@ -348,13 +343,22 @@ iddict_view_intersection(PyObject *left, PyObject *right)
 }
 
 static PyObject *
-iddict_view_set_update(PyObject *left, PyObject *right, const char *method)
+iddict_view_intersection(PyObject *left, PyObject *right)
+{
+    if (iddict_is_set_view(left)) {
+        return iddict_view_select(left, right, 1);
+    }
+    return iddict_view_select(right, left, 1);
+}
+
+static PyObject *
+iddict_view_union(PyObject *left, PyObject *right)
 {
     PyObject *result = PySet_New(left);
     if (result == NULL) {
         return NULL;
     }
-    PyObject *updated = PyObject_CallMethod(result, method, "O", right);
+    PyObject *updated = PyObject_CallMethod(result, "update", "O", right);
     if (updated == NULL) {
         Py_CLEAR(result);
     }
@@ -362,43 +366,27 @@ iddict_view_set_update(PyObject *left, PyObject *right, const char *method)
     return result;
 }
 
-static PyObject *
-iddict_view_union(PyObject *left, PyObject *right)
-{
-    return iddict_view_set_update(left, right, "update");
-}
-
-static PyObject *
-iddict_view_difference(PyObject *left, PyObject *right)
-{
-    return iddict_view_set_update(left, right, "difference_update");
-}
-
-/* Compare common entries before hashing any results. Equal pairs can
-   cancel even if their key or value is unhashable. */
+/* Cancel matches in an identity table before hashing the survivors. */
 static int
-iddict_items_xor_update(PyObject *result, IdentityDictObject *remaining, IdentityView *right)
+iddict_view_cancel(IdentityView *view, PyObject *other, IdentityDictObject *remaining,
+                   PyObject *result, int symmetric)
 {
-    PyObject *iterator = iddict_iter_new(right->dv_dict, IDENTITY_ITEMS, 0);
+    PyObject *iterator = PyObject_GetIter(other);
     if (iterator == NULL) {
         return -1;
     }
 
+    int items = iddict_view_kind(view) == IDENTITY_ITEMS;
     PyObject *item;
     int status;
     while ((status = PyIter_NextItem(iterator, &item)) > 0) {
-        PyObject *key = PyTuple_GET_ITEM(item, 0);
-        PyObject *match = iddict_value_ref(remaining, key);
-        int equal = 0;
-        if (match != NULL) {
-            equal = PyObject_RichCompareBool(match, PyTuple_GET_ITEM(item, 1), Py_EQ);
-            Py_DECREF(match);
+        status = PySequence_Contains((PyObject *)view, item);
+        if (status == 1) {
+            PyObject *key = items ? PyTuple_GET_ITEM(item, 0) : item;
+            iddict_discard(remaining, key);
         }
-        if (equal < 0) {
-            status = -1;
-        }
-        else {
-            status = equal ? iddict_remove(remaining, key) : PySet_Add(result, item);
+        else if (status == 0 && symmetric) {
+            status = PySet_Add(result, item);
         }
         Py_DECREF(item);
         if (status < 0) {
@@ -410,19 +398,19 @@ iddict_items_xor_update(PyObject *result, IdentityDictObject *remaining, Identit
 }
 
 static PyObject *
-iddict_items_xor(IdentityView *left, IdentityView *right)
+iddict_view_subtract(IdentityView *view, PyObject *other, int symmetric)
 {
-    IdentityDictObject *remaining = iddict_copy_exact(left->dv_dict);
+    IdentityDictObject *remaining = iddict_copy_exact(view->dv_dict);
     if (remaining == NULL) {
         return NULL;
     }
     PyObject *result = PySet_New(NULL);
     if (result != NULL) {
-        if (iddict_items_xor_update(result, remaining, right) < 0) {
+        if (iddict_view_cancel(view, other, remaining, result, symmetric) < 0) {
             Py_CLEAR(result);
         }
         else {
-            PyObject *entries = iddict_iter_new(remaining, IDENTITY_ITEMS, 0);
+            PyObject *entries = iddict_iter_new(remaining, iddict_view_kind(view), 0);
             PyObject *updated = entries == NULL ? NULL :
                 PyObject_CallMethod(result, "update", "O", entries);
             if (updated == NULL) {
@@ -437,12 +425,21 @@ iddict_items_xor(IdentityView *left, IdentityView *right)
 }
 
 static PyObject *
+iddict_view_difference(PyObject *left, PyObject *right)
+{
+    if (iddict_is_set_view(left)) {
+        return iddict_view_subtract((IdentityView *)left, right, 0);
+    }
+    return iddict_view_select(right, left, 0);
+}
+
+static PyObject *
 iddict_view_symmetric_difference(PyObject *left, PyObject *right)
 {
-    if (Py_IS_TYPE(left, &IdentityItemsType) && Py_IS_TYPE(right, &IdentityItemsType)) {
-        return iddict_items_xor((IdentityView *)left, (IdentityView *)right);
+    if (iddict_is_set_view(left)) {
+        return iddict_view_subtract((IdentityView *)left, right, 1);
     }
-    return iddict_view_set_update(left, right, "symmetric_difference_update");
+    return iddict_view_subtract((IdentityView *)right, left, 1);
 }
 
 static PyNumberMethods iddict_view_number = {
