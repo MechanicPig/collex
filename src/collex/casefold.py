@@ -31,18 +31,15 @@ type _SetStorage = set[str] | frozenset[str] | KeysView[str]
 
 
 class _CaseFoldable(Protocol):
-    def casefold(self) -> object: ...
+    def casefold(self) -> str: ...
 
 
 def _fold(value: object) -> str:
     """Accept objects whose casefold() returns an already case-folded string."""
     try:
-        folded = cast(_CaseFoldable, value).casefold()
+        return cast(_CaseFoldable, value).casefold()
     except AttributeError, TypeError:
         raise TypeError(f'{type(value).__name__!r} object is not case-foldable') from None
-    if not isinstance(folded, str):
-        raise TypeError('casefold() must return a str')
-    return folded
 
 
 def _contains_folded(storage: Container[str], value: object, /) -> bool:
