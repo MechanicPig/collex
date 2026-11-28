@@ -1,7 +1,8 @@
 import gc
 import pickle
 import weakref
-from collections.abc import Mapping, Sequence, Set
+from collections.abc import Mapping, Reversible, Sequence, Set
+from copy import copy
 from types import MappingProxyType
 from typing import cast
 
@@ -102,14 +103,30 @@ def test_casefold_dictionary_views_are_live() -> None:
     assert ('Straße', 5) not in items
     assert keys & {'strasse'} == {'strasse'}
     mapping |= {'SECOND': 5}
-    assert list(reversed(items)) == [('second', 5), ('strasse', 4)]
-    assert items.mapping['Second'] == 5
+    assert list(reversed(cast(Reversible[tuple[str, int]], items))) == [
+        ('second', 5),
+        ('strasse', 4),
+    ]
+    assert getattr(items, 'mapping')['Second'] == 5
     assert mapping.popitem() == ('second', 5)
 
     snapshot = FrozenCaseFoldDict(mapping)
     mapping['strasse'] = 6
     assert ('STRASSE', 4) in snapshot.items()
-    assert snapshot.keys().mapping['STRASSE'] == 4
+    assert getattr(snapshot.keys(), 'mapping')['STRASSE'] == 4
+
+
+def test_frozen_casefold_dictionary_stays_read_only_and_supports_copy_and_pickle() -> None:
+    value = [1]
+    snapshot = FrozenCaseFoldDict({'Straße': value})
+    assert not hasattr(snapshot, '__setitem__')
+
+    copied = copy(snapshot)
+    assert copied is not snapshot
+    assert copied['STRASSE'] is value
+    restored = pickle.loads(pickle.dumps(snapshot))
+    assert isinstance(restored, FrozenCaseFoldDict)
+    assert restored['STRASSE'] == value
 
 
 def test_sequence_proxy_keeps_live_read_only_sequence() -> None:
@@ -224,7 +241,7 @@ def test_keyed_ordered_dict_extracts_keys_for_relative_insertions() -> None:
     mapping.insert_before('x', 'def')
     mapping.insert_after('a', 'ghi')
     assert list(mapping) == ['a', 'g', 'd', 'x']
-    assert list(reversed(mapping.values())) == ['xyz', 'def', 'ghi', 'abc']
+    assert list(reversed(cast(Reversible[str], mapping.values()))) == ['xyz', 'def', 'ghi', 'abc']
     mapping.move_after('a', 'x')
     assert list(mapping) == ['g', 'd', 'x', 'a']
     with pytest.raises(KeyError):

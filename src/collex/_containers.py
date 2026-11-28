@@ -9,7 +9,6 @@ from collections.abc import (
     Set as AbstractSet,
     ValuesView,
 )
-from dataclasses import dataclass
 from itertools import repeat
 from reprlib import recursive_repr
 from types import MappingProxyType
@@ -18,27 +17,9 @@ from typing import TYPE_CHECKING, Any, Protocol, Self, cast, overload
 from ._ordered import OrderedDict  # pyright: ignore[reportMissingModuleSource]
 
 if TYPE_CHECKING:
-    from _collections_abc import (
-        dict_items as _DictItems,
-        dict_keys as _DictKeys,
-        dict_values as _DictValues,
-    )
-    from collections import (
-        _odict_items as _OrderedItems,
-        _odict_keys as _OrderedKeys,
-        _odict_values as _OrderedValues,
-    )
-
     from _typeshed import SupportsKeysAndGetItem
 else:
     from collections.abc import Mapping as SupportsKeysAndGetItem
-
-    type _DictItems[K, V] = ItemsView[K, V]
-    type _DictKeys[K, V] = KeysView[K]
-    type _DictValues[K, V] = ValuesView[V]
-    type _OrderedItems[K, V] = ItemsView[K, V]
-    type _OrderedKeys[K, V] = KeysView[K]
-    type _OrderedValues[K, V] = ValuesView[V]
 
 _MISSING = sentinel('_MISSING')
 
@@ -85,13 +66,13 @@ class KeyedDict[KT, VT](Mapping[KT, VT]):
     def __reversed__(self) -> Iterator[KT]:
         return reversed(self._data)
 
-    def keys(self) -> _DictKeys[KT, VT] | _OrderedKeys[KT, VT]:
+    def keys(self) -> KeysView[KT]:
         return self._data.keys()
 
-    def values(self) -> _DictValues[KT, VT] | _OrderedValues[KT, VT]:
+    def values(self) -> ValuesView[VT]:
         return self._data.values()
 
-    def items(self) -> _DictItems[KT, VT] | _OrderedItems[KT, VT]:
+    def items(self) -> ItemsView[KT, VT]:
         return self._data.items()
 
     def __getitem__(self, key: KT, /) -> VT:
@@ -321,13 +302,13 @@ class CaseFoldDict[VT](MutableMapping[str, VT]):
     def __reversed__(self) -> Iterator[str]:
         return reversed(self._data)
 
-    def keys(self) -> _CaseFoldKeys[VT]:
+    def keys(self) -> KeysView[str]:
         return _CaseFoldKeys(self)
 
-    def items(self) -> _CaseFoldItems[VT]:
+    def items(self) -> ItemsView[str, VT]:
         return _CaseFoldItems(self)
 
-    def values(self) -> _DictValues[str, VT]:
+    def values(self) -> ValuesView[VT]:
         return self._data.values()
 
     def popitem(self, /) -> tuple[str, VT]:
@@ -372,16 +353,25 @@ class CaseFoldDict[VT](MutableMapping[str, VT]):
         return f'{type(self).__name__}({self._data!r})'
 
 
-@dataclass(frozen=True, slots=True, eq=False, init=False)
 class FrozenCaseFoldDict[VT](Mapping[str, VT]):
     """An owned, read-only snapshot with Unicode case-folded key lookup."""
 
+    __slots__ = ('_data',)
     _data: frozendict[str, VT]
 
     def __init__(self, entries: Mapping[str, VT], /) -> None:
         # Pyright 1.1.414 bundles a stale frozendict constructor stub.
-        data = frozendict({key.casefold(): value for key, value in entries.items()})  # pyright: ignore[reportCallIssue]
-        object.__setattr__(self, '_data', data)
+        self._data = frozendict({key.casefold(): value for key, value in entries.items()})  # pyright: ignore[reportCallIssue]
+
+    def __getstate__(self) -> list[frozendict[str, VT]]:
+        return [self._data]
+
+    def __setstate__(self, state: list[frozendict[str, VT]], /) -> None:
+        (self._data,) = state
+
+    @recursive_repr()
+    def __repr__(self) -> str:
+        return f'{type(self).__qualname__}(_data={self._data!r})'
 
     def __getitem__(self, key: str, /) -> VT:
         try:
@@ -399,13 +389,13 @@ class FrozenCaseFoldDict[VT](Mapping[str, VT]):
     def __reversed__(self) -> Iterator[str]:
         return reversed(self._data)
 
-    def keys(self) -> _CaseFoldKeys[VT]:
+    def keys(self) -> KeysView[str]:
         return _CaseFoldKeys(self)
 
-    def items(self) -> _CaseFoldItems[VT]:
+    def items(self) -> ItemsView[str, VT]:
         return _CaseFoldItems(self)
 
-    def values(self) -> _DictValues[str, VT]:
+    def values(self) -> ValuesView[VT]:
         return self._data.values()
 
 
