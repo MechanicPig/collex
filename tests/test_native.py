@@ -123,12 +123,15 @@ def test_frozen_casefold_dictionary_stays_read_only_and_supports_copy_and_pickle
     assert repr(FrozenCaseFoldDict()) == 'FrozenCaseFoldDict()'
     assert repr(snapshot) == "FrozenCaseFoldDict({'strasse': [1]})"
 
+    setattr(snapshot, 'label', 'example')
     copied = copy(snapshot)
     assert copied is not snapshot
     assert copied['STRASSE'] is value
+    assert getattr(copied, 'label') == 'example'
     restored = pickle.loads(pickle.dumps(snapshot))
     assert isinstance(restored, FrozenCaseFoldDict)
     assert restored['STRASSE'] == value
+    assert getattr(restored, 'label') == 'example'
 
 
 def test_sequence_proxy_keeps_live_read_only_sequence() -> None:

@@ -412,12 +412,6 @@ class FrozenCaseFoldDict[VT](Mapping[str, VT]):
         # Pyright 1.1.414 bundles a stale frozendict constructor stub.
         self._data = frozendict(normalized._data)  # noqa: SLF001  # pyright: ignore[reportCallIssue]
 
-    def __getstate__(self) -> list[frozendict[str, VT]]:
-        return [self._data]
-
-    def __setstate__(self, state: list[frozendict[str, VT]], /) -> None:
-        (self._data,) = state
-
     def __getitem__(self, key: str, /) -> VT:
         try:
             key = key.casefold()
