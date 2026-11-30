@@ -822,7 +822,7 @@ idset_discard_all(IdentitySetObject *self, PyObject *const *args, Py_ssize_t nar
 }
 
 static int
-idsetlike_all_keys_match_membership(PyObject *source, PyObject *other, int expected_present)
+idsetlike_all_match(PyObject *source, PyObject *other, int expected_present)
 {
     int other_is_set = idset_check(other);
     IdentityDictObject *mapping = other_is_set ? NULL : iddictkeys_mapping(other);
@@ -1030,7 +1030,7 @@ idsetlike_isdisjoint(PyObject *self, PyObject *other)
             self = other;
             other = swap;
         }
-        return PyBool_FromLong(idsetlike_all_keys_match_membership(self, other, 0));
+        return PyBool_FromLong(idsetlike_all_match(self, other, 0));
     }
     return idsetlike_test_membership(self, PyObject_GetIter(other), 0);
 }
@@ -1143,22 +1143,22 @@ idsetlike_richcompare(PyObject *left, PyObject *right, int op)
     switch (op) {
         case Py_EQ:
         case Py_NE:
-            result = left == right ? 1 : a == b ? idsetlike_all_keys_match_membership(left, right, 1) : 0;
+            result = left == right ? 1 : a == b ? idsetlike_all_match(left, right, 1) : 0;
             if (op == Py_NE) {
                 result = !result;
             }
             break;
         case Py_LT:
-            result = a < b ? idsetlike_all_keys_match_membership(left, right, 1) : 0;
+            result = a < b ? idsetlike_all_match(left, right, 1) : 0;
             break;
         case Py_LE:
-            result = left == right ? 1 : a <= b ? idsetlike_all_keys_match_membership(left, right, 1) : 0;
+            result = left == right ? 1 : a <= b ? idsetlike_all_match(left, right, 1) : 0;
             break;
         case Py_GT:
-            result = a > b ? idsetlike_all_keys_match_membership(right, left, 1) : 0;
+            result = a > b ? idsetlike_all_match(right, left, 1) : 0;
             break;
         case Py_GE:
-            result = left == right ? 1 : a >= b ? idsetlike_all_keys_match_membership(right, left, 1) : 0;
+            result = left == right ? 1 : a >= b ? idsetlike_all_match(right, left, 1) : 0;
             break;
         default:
             Py_RETURN_NOTIMPLEMENTED;
