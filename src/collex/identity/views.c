@@ -92,7 +92,7 @@ iddictiter_iternext(IdentityDictIterator *it)
 }
 
 static PyObject *
-iddictiter_length_hint(IdentityDictIterator *it, PyObject *ignored)
+iddictiter_length_hint(IdentityDictIterator *it, PyObject *Py_UNUSED(ignored))
 {
     Py_ssize_t length = 0;
     if (it->di_dict != NULL && it->di_dict->version == it->di_version) {
@@ -184,7 +184,7 @@ iddictview_iter(IdentityDictView *self)
 }
 
 static PyObject *
-iddictview_reversed(IdentityDictView *self, PyObject *ignored)
+iddictview_reversed(IdentityDictView *self, PyObject *Py_UNUSED(ignored))
 {
     return iddictiter_new(self->dv_dict, iddictview_kind(self), 1);
 }

@@ -148,14 +148,14 @@ sequenceproxy_count(PyObject *self, PyObject *value)
 }
 
 static PyObject *
-sequenceproxy_index(PyObject *self, PyObject *args)
+sequenceproxy_index(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
     ProxyObject *proxy = (ProxyObject *)self;
     PyObject *method = PyObject_GetAttrString(proxy->wrapped, "index");
     if (method == NULL) {
         return NULL;
     }
-    PyObject *result = PyObject_CallObject(method, args);
+    PyObject *result = PyObject_Vectorcall(method, args, (size_t)nargs, NULL);
     Py_DECREF(method);
     return result;
 }
@@ -238,7 +238,7 @@ static PyMethodDef sequenceproxy_methods[] = {
     {"__class_getitem__", Py_GenericAlias, METH_O | METH_CLASS, NULL},
     {"__reversed__", sequenceproxy_reversed, METH_NOARGS, NULL},
     {"count", sequenceproxy_count, METH_O, NULL},
-    {"index", sequenceproxy_index, METH_VARARGS, NULL},
+    {"index", (PyCFunction)(void(*)(void))sequenceproxy_index, METH_FASTCALL, NULL},
     {NULL},
 };
 

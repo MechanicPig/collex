@@ -41,6 +41,12 @@ def test_ordered_dict_relative_order() -> None:
     assert list(mapping) == ['d', 'b']
 
 
+def test_ordered_dict_update_applies_positional_items_before_keywords() -> None:
+    mapping = OrderedDict(a=1)
+    mapping.update([('b', 2), ('c', 3)], **{'b': 4, 'd': 5})
+    assert list(mapping.items()) == [('a', 1), ('b', 4), ('c', 3), ('d', 5)]
+
+
 def test_ordered_dict_checks_anchors_and_duplicate_keys() -> None:
     key = (1, 2)
     missing = (3, 4)
@@ -429,6 +435,7 @@ def test_sequence_proxy_delegates_sequence_specific_search() -> None:
     sequence = SequenceProxy('Straße Straße')
     assert sequence.count('Straße') == 2
     assert sequence.index('Straße', 1) == 7
+    assert sequence.index('Straße', 1, 13) == 7
     assert SequenceProxy([(1, 2)]).count((1, 2)) == 1
 
 

@@ -458,7 +458,7 @@ OrderedDict_fromkeys_impl(PyTypeObject *type, PyObject *iterable, PyObject *valu
 }
 
 static PyObject *
-odict_sizeof(PyObject *op, PyObject *ignored)
+odict_sizeof(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
     PyObject *method = PyObject_GetAttrString((PyObject *)&PyDict_Type, "__sizeof__");
     if (method == NULL) {
@@ -479,7 +479,7 @@ odict_sizeof(PyObject *op, PyObject *ignored)
 }
 
 static PyObject *
-odict_reduce(PyObject *op, PyObject *ignored)
+odict_reduce(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
     PyObject *state = PyObject_CallMethod(op, "__getstate__", NULL);
     if (state == NULL) {
@@ -642,6 +642,7 @@ PyDoc_STRVAR(odict_update__doc__, "");
 
 /* forward */
 static PyObject * mutablemapping_update(PyObject *, PyObject *, PyObject *);
+static PyObject * odict_update(PyObject *, PyObject *const *, Py_ssize_t, PyObject *);
 
 
 static PyObject *
@@ -748,58 +749,58 @@ OrderedDict_move_to_end_impl(OrderedDictObject *self, PyObject *key, int last)
 }
 
 static PyObject *
-odict_fromkeys(PyObject *type, PyObject *args, PyObject *kwargs)
+odict_fromkeys(PyObject *type, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *iterable, *value = Py_None;
-    static char *keywords[] = {"iterable", "value", NULL};
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|O:fromkeys", keywords,
-                                     &iterable, &value)) {
+    static const char *const keywords[] = {"iterable", "value", NULL};
+    if (!PyArg_ParseArrayAndKeywords(args, nargs, kwnames, "O|O:fromkeys", keywords,
+                                    &iterable, &value)) {
         return NULL;
     }
     return OrderedDict_fromkeys_impl((PyTypeObject *)type, iterable, value);
 }
 
 static PyObject *
-odict_setdefault(PyObject *op, PyObject *args, PyObject *kwargs)
+odict_setdefault(PyObject *op, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *key, *value = Py_None;
-    static char *keywords[] = {"key", "default", NULL};
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|O:setdefault", keywords,
-                                     &key, &value)) {
+    static const char *const keywords[] = {"key", "default", NULL};
+    if (!PyArg_ParseArrayAndKeywords(args, nargs, kwnames, "O|O:setdefault", keywords,
+                                    &key, &value)) {
         return NULL;
     }
     return OrderedDict_setdefault_impl(ODICT_CAST(op), key, value);
 }
 
 static PyObject *
-odict_pop(PyObject *op, PyObject *args, PyObject *kwargs)
+odict_pop(PyObject *op, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *key, *value = NULL;
-    static char *keywords[] = {"key", "default", NULL};
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|O:pop", keywords, &key, &value)) {
+    static const char *const keywords[] = {"key", "default", NULL};
+    if (!PyArg_ParseArrayAndKeywords(args, nargs, kwnames, "O|O:pop", keywords, &key, &value)) {
         return NULL;
     }
     return OrderedDict_pop_impl(ODICT_CAST(op), key, value);
 }
 
 static PyObject *
-odict_popitem(PyObject *op, PyObject *args, PyObject *kwargs)
+odict_popitem(PyObject *op, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     int last = 1;
-    static char *keywords[] = {"last", NULL};
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "|p:popitem", keywords, &last)) {
+    static const char *const keywords[] = {"last", NULL};
+    if (!PyArg_ParseArrayAndKeywords(args, nargs, kwnames, "|p:popitem", keywords, &last)) {
         return NULL;
     }
     return OrderedDict_popitem_impl(ODICT_CAST(op), last);
 }
 
 static PyObject *
-odict_move_to_end(PyObject *op, PyObject *args, PyObject *kwargs)
+odict_move_to_end(PyObject *op, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *key;
     int last = 1;
-    static char *keywords[] = {"key", "last", NULL};
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|p:move_to_end", keywords, &key, &last)) {
+    static const char *const keywords[] = {"key", "last", NULL};
+    if (!PyArg_ParseArrayAndKeywords(args, nargs, kwnames, "O|p:move_to_end", keywords, &key, &last)) {
         return NULL;
     }
     OrderedDictObject *self = ODICT_CAST(op);
@@ -869,13 +870,23 @@ odict_place_relative(OrderedDictObject *self, PyObject *key, PyObject *anchor,
 }
 
 static PyObject *
-odict_relative(PyObject *op, PyObject *args, const char *name, int insert, int after)
+odict_relative(PyObject *op, PyObject *const *args, Py_ssize_t nargs,
+               const char *name, int insert, int after)
 {
     PyObject *key, *anchor, *value = NULL;
-    int parsed = insert ? PyArg_UnpackTuple(args, name, 3, 3, &anchor, &key, &value) :
-                          PyArg_UnpackTuple(args, name, 2, 2, &key, &anchor);
+    Py_ssize_t expected = insert ? 3 : 2;
+    if (nargs != expected) {
+        PyErr_Format(PyExc_TypeError, "%s expected %zd arguments, got %zd",
+                     name, expected, nargs);
+        return NULL;
+    }
+    anchor = args[insert ? 0 : 1];
+    key = args[insert ? 1 : 0];
+    if (insert) {
+        value = args[2];
+    }
     OrderedDictObject *self = ODICT_CAST(op);
-    if (!parsed || odict_begin_mutation(self) < 0) {
+    if (odict_begin_mutation(self) < 0) {
         return NULL;
     }
     int result = odict_place_relative(self, key, anchor, value, after);
@@ -887,27 +898,27 @@ odict_relative(PyObject *op, PyObject *args, const char *name, int insert, int a
 }
 
 static PyObject *
-odict_insert_before(PyObject *op, PyObject *args)
+odict_insert_before(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 {
-    return odict_relative(op, args, "insert_before", 1, 0);
+    return odict_relative(op, args, nargs, "insert_before", 1, 0);
 }
 
 static PyObject *
-odict_insert_after(PyObject *op, PyObject *args)
+odict_insert_after(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 {
-    return odict_relative(op, args, "insert_after", 1, 1);
+    return odict_relative(op, args, nargs, "insert_after", 1, 1);
 }
 
 static PyObject *
-odict_move_before(PyObject *op, PyObject *args)
+odict_move_before(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 {
-    return odict_relative(op, args, "move_before", 0, 0);
+    return odict_relative(op, args, nargs, "move_before", 0, 0);
 }
 
 static PyObject *
-odict_move_after(PyObject *op, PyObject *args)
+odict_move_after(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 {
-    return odict_relative(op, args, "move_after", 0, 1);
+    return odict_relative(op, args, nargs, "move_after", 0, 1);
 }
 
 static PyObject *
@@ -939,11 +950,11 @@ odict_peek_after(PyObject *op, PyObject *key)
 }
 
 static PyObject *
-odict_swap(PyObject *op, PyObject *args)
+odict_swap(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *first, *second;
     OrderedDictObject *od = ODICT_CAST(op);
-    if (!PyArg_UnpackTuple(args, "swap", 2, 2, &first, &second) || odict_begin_mutation(od) < 0) {
+    if (!PyArg_ParseArray(args, nargs, "OO:swap", &first, &second) || odict_begin_mutation(od) < 0) {
         return NULL;
     }
     OrderedDictNode *a = odict_find_node(od, first);
@@ -978,45 +989,50 @@ odict_swap(PyObject *op, PyObject *args)
 }
 
 static PyObject *
-odict_clear(PyObject *op, PyObject *ignored)
+odict_clear(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
     return OrderedDict_clear_impl(ODICT_CAST(op));
 }
 
 static PyObject *
-odict_copy(PyObject *op, PyObject *ignored)
+odict_copy(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
     return OrderedDict_copy_impl(op);
 }
 
 static PyMethodDef odict_methods[] = {
     {"fromkeys", (PyCFunction)(void(*)(void))odict_fromkeys,
-     METH_VARARGS | METH_KEYWORDS | METH_CLASS, "Create an ordered dictionary from keys."},
+     METH_FASTCALL | METH_KEYWORDS | METH_CLASS, "Create an ordered dictionary from keys."},
     {"__sizeof__", odict_sizeof, METH_NOARGS, "Size of the dictionary in memory, in bytes."},
     {"__reduce__", odict_reduce, METH_NOARGS, "Return state information for pickling."},
     {"setdefault", (PyCFunction)(void(*)(void))odict_setdefault,
-     METH_VARARGS | METH_KEYWORDS, "Return the value, inserting the default when missing."},
+     METH_FASTCALL | METH_KEYWORDS, "Return the value, inserting the default when missing."},
     {"pop", (PyCFunction)(void(*)(void))odict_pop,
-     METH_VARARGS | METH_KEYWORDS, "Remove a key and return its value."},
+     METH_FASTCALL | METH_KEYWORDS, "Remove a key and return its value."},
     {"popitem", (PyCFunction)(void(*)(void))odict_popitem,
-     METH_VARARGS | METH_KEYWORDS, "Remove and return the first or last item."},
+     METH_FASTCALL | METH_KEYWORDS, "Remove and return the first or last item."},
     {"keys", odictkeys_new, METH_NOARGS, odict_keys__doc__},
     {"values", odictvalues_new, METH_NOARGS, odict_values__doc__},
     {"items", odictitems_new, METH_NOARGS, odict_items__doc__},
-    {"update", (PyCFunction)(void(*)(void))mutablemapping_update,
-     METH_VARARGS | METH_KEYWORDS, odict_update__doc__},
+    {"update", (PyCFunction)(void(*)(void))odict_update,
+     METH_FASTCALL | METH_KEYWORDS, odict_update__doc__},
     {"clear", odict_clear, METH_NOARGS, "Remove all items."},
     {"copy", odict_copy, METH_NOARGS, "Return a shallow copy."},
     {"__reversed__", odict_reversed, METH_NOARGS, odict_reversed__doc__},
     {"move_to_end", (PyCFunction)(void(*)(void))odict_move_to_end,
-     METH_VARARGS | METH_KEYWORDS, "Move an existing key to the first or last position."},
-    {"insert_before", odict_insert_before, METH_VARARGS, "Insert a new entry before anchor."},
-    {"insert_after", odict_insert_after, METH_VARARGS, "Insert a new entry after anchor."},
-    {"move_before", odict_move_before, METH_VARARGS, "Move an existing entry before anchor."},
-    {"move_after", odict_move_after, METH_VARARGS, "Move an existing entry after anchor."},
+     METH_FASTCALL | METH_KEYWORDS, "Move an existing key to the first or last position."},
+    {"insert_before", (PyCFunction)(void(*)(void))odict_insert_before, METH_FASTCALL,
+     "Insert a new entry before anchor."},
+    {"insert_after", (PyCFunction)(void(*)(void))odict_insert_after, METH_FASTCALL,
+     "Insert a new entry after anchor."},
+    {"move_before", (PyCFunction)(void(*)(void))odict_move_before, METH_FASTCALL,
+     "Move an existing entry before anchor."},
+    {"move_after", (PyCFunction)(void(*)(void))odict_move_after, METH_FASTCALL,
+     "Move an existing entry after anchor."},
     {"peek_before", odict_peek_before, METH_O, "Return the key preceding an existing key."},
     {"peek_after", odict_peek_after, METH_O, "Return the key following an existing key."},
-    {"swap", odict_swap, METH_VARARGS, "Exchange the positions of two existing keys."},
+    {"swap", (PyCFunction)(void(*)(void))odict_swap, METH_FASTCALL,
+     "Exchange the positions of two existing keys."},
     {NULL},
 };
 
@@ -1898,6 +1914,27 @@ mutablemapping_update_arg(PyObject *self, PyObject *other)
     }
     res = mutablemapping_add_pairs(self, other);
     return res;
+}
+
+static PyObject *
+odict_update(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
+{
+    if (nargs > 1) {
+        PyErr_Format(PyExc_TypeError, "update() takes at most 1 positional argument (%zd given)", nargs);
+        return NULL;
+    }
+    if (nargs == 1 && mutablemapping_update_arg(self, args[0]) < 0) {
+        return NULL;
+    }
+    if (kwnames != NULL) {
+        Py_ssize_t nkwargs = PyTuple_GET_SIZE(kwnames);
+        for (Py_ssize_t i = 0; i < nkwargs; ++i) {
+            if (PyObject_SetItem(self, PyTuple_GET_ITEM(kwnames, i), args[nargs + i]) < 0) {
+                return NULL;
+            }
+        }
+    }
+    Py_RETURN_NONE;
 }
 
 static PyObject *

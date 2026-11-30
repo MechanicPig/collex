@@ -340,7 +340,7 @@ iddict_insert_missing(IdentityDictObject *self, PyObject *key, PyObject *value,
 }
 
 static int
-iddict_ass_sub(PyObject *op, PyObject *key, PyObject *value)
+iddict_ass_subscript(PyObject *op, PyObject *key, PyObject *value)
 {
     IdentityDictObject *self = (IdentityDictObject *)op;
     if (value == NULL) {
@@ -528,7 +528,7 @@ iddict_update_internal(PyObject *self, PyObject *other)
                 continue;
             }
             /* A replaced value's finalizer may mutate the source mapping. */
-            if (iddict_ass_sub(self, entry.me_key, entry.me_value) < 0) {
+            if (iddict_ass_subscript(self, entry.me_key, entry.me_value) < 0) {
                 return -1;
             }
             if (src->version != version) {
@@ -579,10 +579,22 @@ iddict_update_common(PyObject *self, PyObject *args, PyObject *kwargs)
 }
 
 static PyObject *
-iddict_update(PyObject *self, PyObject *args, PyObject *kwargs)
+iddict_update(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
-    if (iddict_update_common(self, args, kwargs) < 0) {
+    if (nargs > 1) {
+        PyErr_Format(PyExc_TypeError, "update expected at most 1 argument, got %zd", nargs);
         return NULL;
+    }
+    if (nargs == 1 && iddict_update_internal(self, args[0]) < 0) {
+        return NULL;
+    }
+    if (kwnames != NULL) {
+        Py_ssize_t nkwargs = PyTuple_GET_SIZE(kwnames);
+        for (Py_ssize_t i = 0; i < nkwargs; ++i) {
+            if (PyObject_SetItem(self, PyTuple_GET_ITEM(kwnames, i), args[nargs + i]) < 0) {
+                return NULL;
+            }
+        }
     }
     Py_RETURN_NONE;
 }
@@ -595,10 +607,10 @@ iddict_clear(PyObject *self, PyObject *Py_UNUSED(ignored))
 }
 
 static PyObject *
-iddict_get(PyObject *self, PyObject *args)
+iddict_get(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *key, *fallback = Py_None;
-    if (!PyArg_UnpackTuple(args, "get", 1, 2, &key, &fallback)) {
+    if (!PyArg_ParseArray(args, nargs, "O|O:get", &key, &fallback)) {
         return NULL;
     }
     if (Py_IS_TYPE(self, &IdentityDictType)) {
@@ -614,10 +626,10 @@ iddict_get(PyObject *self, PyObject *args)
 }
 
 static PyObject *
-iddict_setdefault(PyObject *self, PyObject *args)
+iddict_setdefault(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *key, *fallback = Py_None;
-    if (!PyArg_UnpackTuple(args, "setdefault", 1, 2, &key, &fallback)) {
+    if (!PyArg_ParseArray(args, nargs, "O|O:setdefault", &key, &fallback)) {
         return NULL;
     }
     if (Py_IS_TYPE(self, &IdentityDictType)) {
@@ -648,10 +660,10 @@ iddict_setdefault(PyObject *self, PyObject *args)
 }
 
 static PyObject *
-iddict_pop(PyObject *self, PyObject *args)
+iddict_pop(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *key, *fallback = NULL;
-    if (!PyArg_UnpackTuple(args, "pop", 1, 2, &key, &fallback)) {
+    if (!PyArg_ParseArray(args, nargs, "O|O:pop", &key, &fallback)) {
         return NULL;
     }
     if (Py_IS_TYPE(self, &IdentityDictType)) {
@@ -684,7 +696,7 @@ iddict_pop(PyObject *self, PyObject *args)
 }
 
 static PyObject *
-iddict_popitem(PyObject *self, PyObject *ignored)
+iddict_popitem(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
     if (Py_IS_TYPE(self, &IdentityDictType)) {
         IdentityDictObject *mapping = (IdentityDictObject *)self;
@@ -724,7 +736,7 @@ iddict_popitem(PyObject *self, PyObject *ignored)
 }
 
 static PyObject *
-iddict_copy(PyObject *self, PyObject *ignored)
+iddict_copy(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
     PyObject *result = (PyObject *)iddict_copy_as((IdentityDictObject *)self, Py_TYPE(self));
     if (result == NULL || Py_IS_TYPE(self, &IdentityDictType)) {
@@ -769,10 +781,10 @@ iddict_copy(PyObject *self, PyObject *ignored)
 }
 
 static PyObject *
-iddict_fromkeys(PyObject *type, PyObject *args)
+iddict_fromkeys(PyObject *type, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *keys, *value = Py_None;
-    if (!PyArg_UnpackTuple(args, "fromkeys", 1, 2, &keys, &value)) {
+    if (!PyArg_ParseArray(args, nargs, "O|O:fromkeys", &keys, &value)) {
         return NULL;
     }
     PyObject *result = PyObject_CallNoArgs(type);
@@ -801,7 +813,7 @@ iddict_fromkeys(PyObject *type, PyObject *args)
 }
 
 static PyObject *
-iddict_reduce(IdentityDictObject *self, PyObject *ignored)
+iddict_reduce(IdentityDictObject *self, PyObject *Py_UNUSED(ignored))
 {
     /* Rebuild the native storage without calling a subclass constructor.
        The pickle protocol restores the entries and then the instance state. */
@@ -920,25 +932,25 @@ iddict_iter(IdentityDictObject *self)
 }
 
 static PyObject *
-iddict_reversed(IdentityDictObject *self, PyObject *ignored)
+iddict_reversed(IdentityDictObject *self, PyObject *Py_UNUSED(ignored))
 {
     return iddictiter_new(self, IDDICT_KEYS, 1);
 }
 
 static PyObject *
-iddict_keys(IdentityDictObject *self, PyObject *ignored)
+iddict_keys(IdentityDictObject *self, PyObject *Py_UNUSED(ignored))
 {
     return iddictview_new(self, IDDICT_KEYS);
 }
 
 static PyObject *
-iddict_items(IdentityDictObject *self, PyObject *ignored)
+iddict_items(IdentityDictObject *self, PyObject *Py_UNUSED(ignored))
 {
     return iddictview_new(self, IDDICT_ITEMS);
 }
 
 static PyObject *
-iddict_values(IdentityDictObject *self, PyObject *ignored)
+iddict_values(IdentityDictObject *self, PyObject *Py_UNUSED(ignored))
 {
     return iddictview_new(self, IDDICT_VALUES);
 }
@@ -974,7 +986,7 @@ iddict_ior(PyObject *self, PyObject *other)
 }
 
 static PyObject *
-iddict_sizeof(PyObject *op, PyObject *ignored)
+iddict_sizeof(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
     IdentityDictObject *self = (IdentityDictObject *)op;
     size_t size = (size_t)Py_TYPE(self)->tp_basicsize;
@@ -993,14 +1005,14 @@ static PyMethodDef iddict_methods[] = {
     {"__ror__", iddict_reflected_union, METH_O | METH_COEXIST, NULL},
     {"clear", iddict_clear, METH_NOARGS, NULL},
     {"copy", iddict_copy, METH_NOARGS, NULL},
-    {"fromkeys", iddict_fromkeys, METH_VARARGS | METH_CLASS, NULL},
-    {"get", iddict_get, METH_VARARGS, NULL},
+    {"fromkeys", (PyCFunction)(void(*)(void))iddict_fromkeys, METH_FASTCALL | METH_CLASS, NULL},
+    {"get", (PyCFunction)(void(*)(void))iddict_get, METH_FASTCALL, NULL},
     {"items", (PyCFunction)iddict_items, METH_NOARGS, NULL},
     {"keys", (PyCFunction)iddict_keys, METH_NOARGS, NULL},
-    {"pop", iddict_pop, METH_VARARGS, NULL},
+    {"pop", (PyCFunction)(void(*)(void))iddict_pop, METH_FASTCALL, NULL},
     {"popitem", iddict_popitem, METH_NOARGS, NULL},
-    {"setdefault", iddict_setdefault, METH_VARARGS, NULL},
-    {"update", (PyCFunction)(void(*)(void))iddict_update, METH_VARARGS | METH_KEYWORDS, NULL},
+    {"setdefault", (PyCFunction)(void(*)(void))iddict_setdefault, METH_FASTCALL, NULL},
+    {"update", (PyCFunction)(void(*)(void))iddict_update, METH_FASTCALL | METH_KEYWORDS, NULL},
     {"values", (PyCFunction)iddict_values, METH_NOARGS, NULL},
     {NULL},
 };
@@ -1008,7 +1020,7 @@ static PyMethodDef iddict_methods[] = {
 static PyMappingMethods iddict_as_mapping = {
     .mp_length = iddict_length,
     .mp_subscript = iddict_subscript,
-    .mp_ass_subscript = iddict_ass_sub,
+    .mp_ass_subscript = iddict_ass_subscript,
 };
 
 static PySequenceMethods iddict_as_sequence = {
