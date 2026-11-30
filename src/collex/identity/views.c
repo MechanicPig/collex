@@ -324,7 +324,7 @@ static PyObject *
 iddictview_isdisjoint(PyObject *self, PyObject *other)
 {
     if (iddictkeys_check(self)) {
-        return idset_isdisjoint(self, other);
+        return idset_or_keys_isdisjoint(self, other);
     }
     int result = iddict_contains_all(self, other, 0);
     return result < 0 ? NULL : PyBool_FromLong(result);
@@ -498,25 +498,25 @@ static PyNumberMethods iddictitems_as_number = {
 static PyObject *
 iddictkeys_and(PyObject *left, PyObject *right)
 {
-    return idset_iterable_binary(left, right, IDSET_OP_INTERSECTION);
+    return idset_or_keys_binary(left, right, IDSET_OP_INTERSECTION);
 }
 
 static PyObject *
 iddictkeys_or(PyObject *left, PyObject *right)
 {
-    return idset_iterable_binary(left, right, IDSET_OP_UNION);
+    return idset_or_keys_binary(left, right, IDSET_OP_UNION);
 }
 
 static PyObject *
 iddictkeys_sub(PyObject *left, PyObject *right)
 {
-    return idset_iterable_binary(left, right, IDSET_OP_DIFFERENCE);
+    return idset_or_keys_binary(left, right, IDSET_OP_DIFFERENCE);
 }
 
 static PyObject *
 iddictkeys_xor(PyObject *left, PyObject *right)
 {
-    return idset_iterable_binary(left, right, IDSET_OP_SYMMETRIC_DIFFERENCE);
+    return idset_or_keys_binary(left, right, IDSET_OP_SYMMETRIC_DIFFERENCE);
 }
 
 static PyNumberMethods iddictkeys_as_number = {
@@ -568,7 +568,7 @@ static PyTypeObject IdentityKeysType = {
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_DISALLOW_INSTANTIATION,
     .tp_traverse = (traverseproc)iddictview_traverse,
     .tp_clear = (inquiry)iddictview_clear,
-    .tp_richcompare = idset_richcompare,
+    .tp_richcompare = idset_or_keys_richcompare,
     .tp_iter = (getiterfunc)iddictview_iter,
     .tp_methods = iddict_set_view_methods,
     .tp_getset = iddictview_getset,

@@ -372,18 +372,18 @@ idset_new_empty(void)
 }
 
 static PyObject *idset_iter(IdentitySetObject *self);
-static int idset_update_internal(IdentitySetObject *self, PyObject *source);
+static int idset_update_internal(IdentitySetObject *self, PyObject *iterable);
 
 static PyObject *
-idset_operand_iter(PyObject *source)
+idset_iterable_getiter(PyObject *iterable)
 {
-    if (idset_check(source)) {
-        return idset_iter((IdentitySetObject *)source);
+    if (idset_check(iterable)) {
+        return idset_iter((IdentitySetObject *)iterable);
     }
-    if (PyAnySet_Check(source)) {
-        return PySet_Type.tp_iter(source);
+    if (PyAnySet_Check(iterable)) {
+        return PySet_Type.tp_iter(iterable);
     }
-    return PyObject_GetIter(source);
+    return PyObject_GetIter(iterable);
 }
 
 static int
@@ -413,20 +413,20 @@ idset_copy(IdentitySetObject *self, PyObject *Py_UNUSED(ignored))
 }
 
 static IdentitySetObject *
-idset_from_operand(PyObject *other)
+idset_from_iterable(PyObject *iterable)
 {
-    if (idset_check(other)) {
-        return (IdentitySetObject *)Py_NewRef(other);
+    if (idset_check(iterable)) {
+        return (IdentitySetObject *)Py_NewRef(iterable);
     }
     IdentitySetObject *result = idset_new_empty();
-    if (result != NULL && idset_update_internal(result, other) < 0) {
+    if (result != NULL && idset_update_internal(result, iterable) < 0) {
         Py_CLEAR(result);
     }
     return result;
 }
 
 static int
-idset_operator_accepts(PyObject *other)
+idset_accepts_right_operand(PyObject *other)
 {
     return idset_check(other) || iddictkeys_check(other) || PyAnySet_Check(other);
 }
@@ -531,13 +531,13 @@ idset_combine(IdentitySetObject *left, IdentitySetObject *right,
 }
 
 static int
-idset_identity_operand(PyObject *op)
+idset_or_keys_check(PyObject *op)
 {
     return idset_check(op) || iddictkeys_check(op);
 }
 
 static Py_ssize_t
-idset_identity_size(PyObject *op)
+idset_or_keys_size(PyObject *op)
 {
     if (idset_check(op)) {
         return ((IdentitySetObject *)op)->used;
@@ -547,7 +547,7 @@ idset_identity_size(PyObject *op)
 }
 
 static Py_ssize_t
-idset_identity_scan_size(PyObject *op)
+idset_or_keys_scan_size(PyObject *op)
 {
     if (idset_check(op)) {
         IdentitySetObject *set = (IdentitySetObject *)op;
@@ -559,7 +559,7 @@ idset_identity_scan_size(PyObject *op)
 
 /* Exact keys views expose the owning identity table without Python dispatch. */
 static IdentityDictKeysObject *
-idset_view_keys(PyObject *op)
+iddictkeys_nonempty_table(PyObject *op)
 {
     IdentityDictObject *mapping = iddictkeys_mapping(op);
     return mapping == NULL || mapping->ma_used == 0 ? NULL : mapping->ma_keys;
@@ -590,7 +590,7 @@ idset_update_internal(IdentitySetObject *self, PyObject *iterable)
         }
         return 0;
     }
-    PyObject *it = idset_operand_iter(iterable);
+    PyObject *it = idset_iterable_getiter(iterable);
     if (it == NULL) {
         return -1;
     }
@@ -609,7 +609,7 @@ idset_update_internal(IdentitySetObject *self, PyObject *iterable)
 
 /* Both operands use identity semantics and at least one is a keys view. */
 static int
-idset_add_matching_view(IdentitySetObject *result, PyObject *source,
+idset_add_matching_with_keys(IdentitySetObject *result, PyObject *source,
                         PyObject *other, int include_matches)
 {
     if (idset_check(source)) {
@@ -630,7 +630,7 @@ idset_add_matching_view(IdentitySetObject *result, PyObject *source,
         }
     }
     else {
-        IdentityDictKeysObject *keys = idset_view_keys(source);
+        IdentityDictKeysObject *keys = iddictkeys_nonempty_table(source);
         if (keys == NULL) {
             return 0;
         }
@@ -651,34 +651,34 @@ idset_add_matching_view(IdentitySetObject *result, PyObject *source,
 }
 
 static IdentitySetObject *
-idset_select_identity(PyObject *source, PyObject *other, int include_matches)
+idset_select_with_keys(PyObject *source, PyObject *other, int include_matches)
 {
     IdentitySetObject *result = idset_new_empty();
-    if (result != NULL && idset_add_matching_view(result, source, other, include_matches) < 0) {
+    if (result != NULL && idset_add_matching_with_keys(result, source, other, include_matches) < 0) {
         Py_CLEAR(result);
     }
     return result;
 }
 
 static IdentitySetObject *
-idset_symmetric_difference_views(PyObject *left, PyObject *right)
+idset_symmetric_difference_with_keys(PyObject *left, PyObject *right)
 {
     IdentitySetObject *result = idset_new_empty();
     if (result != NULL &&
-        (idset_reserve_symmetric_difference(result, (size_t)idset_identity_size(left),
-                                            (size_t)idset_identity_size(right)) < 0 ||
-         idset_add_matching_view(result, left, right, 0) < 0 ||
-         idset_add_matching_view(result, right, left, 0) < 0)) {
+        (idset_reserve_symmetric_difference(result, (size_t)idset_or_keys_size(left),
+                                            (size_t)idset_or_keys_size(right)) < 0 ||
+         idset_add_matching_with_keys(result, left, right, 0) < 0 ||
+         idset_add_matching_with_keys(result, right, left, 0) < 0)) {
         Py_CLEAR(result);
     }
     return result;
 }
 
 static IdentitySetObject *
-idset_intersection(PyObject *container, PyObject *iterable)
+idset_or_keys_intersection(PyObject *container, PyObject *iterable)
 {
-    if (idset_identity_operand(iterable)) {
-        if (idset_identity_size(container) == 0 || idset_identity_size(iterable) == 0) {
+    if (idset_or_keys_check(iterable)) {
+        if (idset_or_keys_size(container) == 0 || idset_or_keys_size(iterable) == 0) {
             return idset_new_empty();
         }
         if (idset_check(container) && idset_check(iterable)) {
@@ -687,17 +687,17 @@ idset_intersection(PyObject *container, PyObject *iterable)
             return a == b ? (IdentitySetObject *)idset_copy(a, NULL) :
                             idset_combine(a, b, IDSET_OP_INTERSECTION);
         }
-        if (idset_identity_scan_size(container) < idset_identity_scan_size(iterable)) {
-            return idset_select_identity(container, iterable, 1);
+        if (idset_or_keys_scan_size(container) < idset_or_keys_scan_size(iterable)) {
+            return idset_select_with_keys(container, iterable, 1);
         }
-        return idset_select_identity(iterable, container, 1);
+        return idset_select_with_keys(iterable, container, 1);
     }
     if (PyAnySet_Check(iterable) &&
-        (idset_identity_size(container) == 0 || PySet_GET_SIZE(iterable) == 0)) {
+        (idset_or_keys_size(container) == 0 || PySet_GET_SIZE(iterable) == 0)) {
         return idset_new_empty();
     }
 
-    PyObject *it = idset_operand_iter(iterable);
+    PyObject *it = idset_iterable_getiter(iterable);
     if (it == NULL) {
         return NULL;
     }
@@ -715,7 +715,7 @@ idset_intersection(PyObject *container, PyObject *iterable)
                                        iddict_contains_key(mapping, key);
         status = found ? idset_add_internal(result, key) : 0;
         Py_DECREF(key);
-        if (status < 0 || (found && result->used >= idset_identity_size(container))) {
+        if (status < 0 || (found && result->used >= idset_or_keys_size(container))) {
             break;
         }
     }
@@ -735,7 +735,7 @@ idset_intersection_multi_impl(IdentitySetObject *self, PyObject *const *args, Py
     IdentitySetObject *result = (IdentitySetObject *)Py_NewRef(self);
     for (Py_ssize_t i = 0; i < nargs; ++i) {
         IdentitySetObject *next =
-            idset_intersection((PyObject *)result, args[i]);
+            idset_or_keys_intersection((PyObject *)result, args[i]);
         Py_DECREF(result);
         result = next;
         if (result == NULL) {
@@ -751,13 +751,13 @@ idset_discard_from_iterable(IdentitySetObject *self, PyObject *other)
     if ((PyObject *)self == other) {
         return idset_clear_internal(self);
     }
-    if (idset_identity_operand(other)) {
-        if (self->used == 0 || idset_identity_size(other) == 0) {
+    if (idset_or_keys_check(other)) {
+        if (self->used == 0 || idset_or_keys_size(other) == 0) {
             return 0;
         }
         /* A removed key remains owned by right. Its decref cannot reenter
            Python while either table is being scanned. */
-        if (idset_identity_scan_size(other) > self->mask + 1) {
+        if (idset_or_keys_scan_size(other) > self->mask + 1) {
             int other_is_set = idset_check(other);
             IdentityDictObject *mapping = other_is_set ? NULL : iddictkeys_mapping(other);
             Py_ssize_t pos = 0;
@@ -780,7 +780,7 @@ idset_discard_from_iterable(IdentitySetObject *self, PyObject *other)
             }
         }
         else {
-            IdentityDictKeysObject *keys = idset_view_keys(other);
+            IdentityDictKeysObject *keys = iddictkeys_nonempty_table(other);
             Py_ssize_t pos = 0;
             const IdentityDictEntry *entry;
             while ((entry = iddict_next(keys, &pos)) != NULL) {
@@ -789,7 +789,7 @@ idset_discard_from_iterable(IdentitySetObject *self, PyObject *other)
         }
     }
     else {
-        PyObject *it = idset_operand_iter(other);
+        PyObject *it = idset_iterable_getiter(other);
         if (it == NULL) {
             return -1;
         }
@@ -822,7 +822,7 @@ idset_discard_all(IdentitySetObject *self, PyObject *const *args, Py_ssize_t nar
 }
 
 static int
-idset_identity_all(PyObject *source, PyObject *other, int expected)
+idset_or_keys_all(PyObject *source, PyObject *other, int expected)
 {
     int other_is_set = idset_check(other);
     IdentityDictObject *mapping = other_is_set ? NULL : iddictkeys_mapping(other);
@@ -843,7 +843,7 @@ idset_identity_all(PyObject *source, PyObject *other, int expected)
         }
     }
     else {
-        IdentityDictKeysObject *keys = idset_view_keys(source);
+        IdentityDictKeysObject *keys = iddictkeys_nonempty_table(source);
         if (keys == NULL) {
             return 1;
         }
@@ -906,7 +906,7 @@ idset_finish_update(IdentitySetObject *self, IdentitySetObject *result)
 static PyObject *
 idset_symmetric_difference(IdentitySetObject *self, PyObject *other)
 {
-    return idset_iterable_binary((PyObject *)self, other, IDSET_OP_SYMMETRIC_DIFFERENCE);
+    return idset_or_keys_binary((PyObject *)self, other, IDSET_OP_SYMMETRIC_DIFFERENCE);
 }
 
 static int
@@ -919,13 +919,13 @@ idset_toggle_key(IdentitySetObject *self, PyObject *key)
 
 /* The source owns all removed keys, so toggling cannot invoke finalizers. */
 static int
-idset_toggle_identity(IdentitySetObject *self, PyObject *other)
+idset_toggle_from_set_or_keys(IdentitySetObject *self, PyObject *other)
 {
     if ((PyObject *)self == other) {
         return idset_clear_internal(self);
     }
     size_t used = (size_t)self->used;
-    size_t key_count = (size_t)idset_identity_size(other);
+    size_t key_count = (size_t)idset_or_keys_size(other);
     if (key_count == 0) {
         return 0;
     }
@@ -945,7 +945,7 @@ idset_toggle_identity(IdentitySetObject *self, PyObject *other)
         }
     }
     else {
-        IdentityDictKeysObject *keys = idset_view_keys(other);
+        IdentityDictKeysObject *keys = iddictkeys_nonempty_table(other);
         Py_ssize_t pos = 0;
         const IdentityDictEntry *entry;
         while ((entry = iddict_next(keys, &pos)) != NULL) {
@@ -961,12 +961,12 @@ static PyObject *
 idset_symmetric_difference_update(IdentitySetObject *self, PyObject *other)
 {
     /* Consume arbitrary iterables before mutation and deduplicate their keys. */
-    PyObject *source = idset_identity_operand(other) ? Py_NewRef(other) :
-                       (PyObject *)idset_from_operand(other);
+    PyObject *source = idset_or_keys_check(other) ? Py_NewRef(other) :
+                       (PyObject *)idset_from_iterable(other);
     if (source == NULL) {
         return NULL;
     }
-    int status = idset_toggle_identity(self, source);
+    int status = idset_toggle_from_set_or_keys(self, source);
     Py_DECREF(source);
     return status < 0 ? NULL : Py_NewRef(Py_None);
 }
@@ -974,10 +974,10 @@ idset_symmetric_difference_update(IdentitySetObject *self, PyObject *other)
 static PyObject *
 idset_issubset(IdentitySetObject *self, PyObject *other)
 {
-    if (idset_identity_operand(other)) {
-        return idset_richcompare((PyObject *)self, other, Py_LE);
+    if (idset_or_keys_check(other)) {
+        return idset_or_keys_richcompare((PyObject *)self, other, Py_LE);
     }
-    IdentitySetObject *matches = idset_intersection((PyObject *)self, other);
+    IdentitySetObject *matches = idset_or_keys_intersection((PyObject *)self, other);
     if (matches == NULL) {
         return NULL;
     }
@@ -987,7 +987,7 @@ idset_issubset(IdentitySetObject *self, PyObject *other)
 }
 
 static PyObject *
-idset_test_membership(PyObject *self, PyObject *it, int expected)
+idset_or_keys_test_membership(PyObject *self, PyObject *it, int expected)
 {
     if (it == NULL) {
         return NULL;
@@ -1012,34 +1012,34 @@ idset_test_membership(PyObject *self, PyObject *it, int expected)
 static PyObject *
 idset_issuperset(IdentitySetObject *self, PyObject *other)
 {
-    if (idset_identity_operand(other)) {
-        return idset_richcompare((PyObject *)self, other, Py_GE);
+    if (idset_or_keys_check(other)) {
+        return idset_or_keys_richcompare((PyObject *)self, other, Py_GE);
     }
-    return idset_test_membership((PyObject *)self, idset_operand_iter(other), 1);
+    return idset_or_keys_test_membership((PyObject *)self, idset_iterable_getiter(other), 1);
 }
 
 PyObject *
-idset_isdisjoint(PyObject *self, PyObject *other)
+idset_or_keys_isdisjoint(PyObject *self, PyObject *other)
 {
     if (self == other) {
-        return PyBool_FromLong(idset_identity_size(self) == 0);
+        return PyBool_FromLong(idset_or_keys_size(self) == 0);
     }
-    if (idset_identity_operand(other)) {
-        if (idset_identity_scan_size(self) > idset_identity_scan_size(other)) {
+    if (idset_or_keys_check(other)) {
+        if (idset_or_keys_scan_size(self) > idset_or_keys_scan_size(other)) {
             PyObject *swap = self;
             self = other;
             other = swap;
         }
-        return PyBool_FromLong(idset_identity_all(self, other, 0));
+        return PyBool_FromLong(idset_or_keys_all(self, other, 0));
     }
-    return idset_test_membership(self, PyObject_GetIter(other), 0);
+    return idset_or_keys_test_membership(self, PyObject_GetIter(other), 0);
 }
 
 static PyObject *
 idset_binary(PyObject *left, PyObject *right, enum idset_operation operation, int inplace)
 {
     /* Decline reflected calls that would change the left operand's set semantics. */
-    if (!idset_check(left) || !idset_operator_accepts(right)) {
+    if (!idset_check(left) || !idset_accepts_right_operand(right)) {
         Py_RETURN_NOTIMPLEMENTED;
     }
 
@@ -1055,7 +1055,7 @@ idset_binary(PyObject *left, PyObject *right, enum idset_operation operation, in
                 result = idset_symmetric_difference_update(self, right);
                 break;
             case IDSET_OP_INTERSECTION:
-                result = idset_finish_update(self, idset_intersection(left, right));
+                result = idset_finish_update(self, idset_or_keys_intersection(left, right));
                 break;
         }
         if (result == NULL) {
@@ -1064,17 +1064,17 @@ idset_binary(PyObject *left, PyObject *right, enum idset_operation operation, in
         Py_DECREF(result);
         return Py_NewRef(left);
     }
-    return idset_iterable_binary(left, right, operation);
+    return idset_or_keys_binary(left, right, operation);
 }
 
 PyObject *
-idset_iterable_binary(PyObject *left, PyObject *right, enum idset_operation operation)
+idset_or_keys_binary(PyObject *left, PyObject *right, enum idset_operation operation)
 {
     if (operation == IDSET_OP_INTERSECTION) {
-        if (!idset_identity_operand(left)) {
-            return (PyObject *)idset_intersection(right, left);
+        if (!idset_or_keys_check(left)) {
+            return (PyObject *)idset_or_keys_intersection(right, left);
         }
-        return (PyObject *)idset_intersection(left, right);
+        return (PyObject *)idset_or_keys_intersection(left, right);
     }
     if (operation == IDSET_OP_SYMMETRIC_DIFFERENCE) {
         int left_is_view = iddictkeys_check(left);
@@ -1084,22 +1084,22 @@ idset_iterable_binary(PyObject *left, PyObject *right, enum idset_operation oper
              iddictkeys_mapping(left) == iddictkeys_mapping(right))) {
             return (PyObject *)idset_new_empty();
         }
-        if ((left_is_view && idset_identity_operand(right)) ||
-            (right_is_view && idset_identity_operand(left))) {
-            return (PyObject *)idset_symmetric_difference_views(left, right);
+        if ((left_is_view && idset_or_keys_check(right)) ||
+            (right_is_view && idset_or_keys_check(left))) {
+            return (PyObject *)idset_symmetric_difference_with_keys(left, right);
         }
     }
     if (idset_check(left) && idset_check(right)) {
         return (PyObject *)idset_combine((IdentitySetObject *)left,
                                         (IdentitySetObject *)right, operation);
     }
-    if (operation == IDSET_OP_DIFFERENCE && idset_identity_operand(left) && idset_identity_operand(right)) {
-        return (PyObject *)idset_select_identity(left, right, 0);
+    if (operation == IDSET_OP_DIFFERENCE && idset_or_keys_check(left) && idset_or_keys_check(right)) {
+        return (PyObject *)idset_select_with_keys(left, right, 0);
     }
     if (operation == IDSET_OP_UNION || operation == IDSET_OP_DIFFERENCE || iddictkeys_check(right)) {
         IdentitySetObject *result = idset_check(left) ?
             (IdentitySetObject *)idset_copy((IdentitySetObject *)left, NULL) :
-            idset_from_operand(left);
+            idset_from_iterable(left);
         if (result == NULL) {
             return NULL;
         }
@@ -1112,7 +1112,7 @@ idset_iterable_binary(PyObject *left, PyObject *right, enum idset_operation oper
                 status = idset_discard_from_iterable(result, right);
                 break;
             default:
-                status = idset_toggle_identity(result, right);
+                status = idset_toggle_from_set_or_keys(result, right);
                 break;
         }
         if (status < 0) {
@@ -1120,11 +1120,11 @@ idset_iterable_binary(PyObject *left, PyObject *right, enum idset_operation oper
         }
         return (PyObject *)result;
     }
-    IdentitySetObject *a = idset_from_operand(left);
+    IdentitySetObject *a = idset_from_iterable(left);
     if (a == NULL) {
         return NULL;
     }
-    IdentitySetObject *b = idset_from_operand(right);
+    IdentitySetObject *b = idset_from_iterable(right);
     IdentitySetObject *result = b == NULL ? NULL : idset_combine(a, b, operation);
     Py_XDECREF(b);
     Py_DECREF(a);
@@ -1132,33 +1132,33 @@ idset_iterable_binary(PyObject *left, PyObject *right, enum idset_operation oper
 }
 
 PyObject *
-idset_richcompare(PyObject *left, PyObject *right, int op)
+idset_or_keys_richcompare(PyObject *left, PyObject *right, int op)
 {
-    if (!idset_identity_operand(right)) {
+    if (!idset_or_keys_check(right)) {
         Py_RETURN_NOTIMPLEMENTED;
     }
-    Py_ssize_t a = idset_identity_size(left);
-    Py_ssize_t b = idset_identity_size(right);
+    Py_ssize_t a = idset_or_keys_size(left);
+    Py_ssize_t b = idset_or_keys_size(right);
     int result;
     switch (op) {
         case Py_EQ:
         case Py_NE:
-            result = left == right ? 1 : a == b ? idset_identity_all(left, right, 1) : 0;
+            result = left == right ? 1 : a == b ? idset_or_keys_all(left, right, 1) : 0;
             if (op == Py_NE) {
                 result = !result;
             }
             break;
         case Py_LT:
-            result = a < b ? idset_identity_all(left, right, 1) : 0;
+            result = a < b ? idset_or_keys_all(left, right, 1) : 0;
             break;
         case Py_LE:
-            result = left == right ? 1 : a <= b ? idset_identity_all(left, right, 1) : 0;
+            result = left == right ? 1 : a <= b ? idset_or_keys_all(left, right, 1) : 0;
             break;
         case Py_GT:
-            result = a > b ? idset_identity_all(right, left, 1) : 0;
+            result = a > b ? idset_or_keys_all(right, left, 1) : 0;
             break;
         case Py_GE:
-            result = left == right ? 1 : a >= b ? idset_identity_all(right, left, 1) : 0;
+            result = left == right ? 1 : a >= b ? idset_or_keys_all(right, left, 1) : 0;
             break;
         default:
             Py_RETURN_NOTIMPLEMENTED;
@@ -1440,8 +1440,8 @@ idset_intersection_update_multi(PyObject *self, PyObject *const *args, Py_ssize_
 static PyObject *
 idset_difference(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
-    if (nargs == 1 && idset_identity_operand(args[0])) {
-        return idset_iterable_binary(self, args[0], IDSET_OP_DIFFERENCE);
+    if (nargs == 1 && idset_or_keys_check(args[0])) {
+        return idset_or_keys_binary(self, args[0], IDSET_OP_DIFFERENCE);
     }
     IdentitySetObject *result = (IdentitySetObject *)idset_copy((IdentitySetObject *)self, NULL);
     if (result != NULL && idset_discard_all(result, args, nargs) < 0) {
@@ -1532,7 +1532,7 @@ static PyMethodDef idset_methods[] = {
     {"intersection", (PyCFunction)(void(*)(void))idset_intersection_multi, METH_FASTCALL, "Return the intersection."},
     {"intersection_update", (PyCFunction)(void(*)(void))idset_intersection_update_multi, METH_FASTCALL,
      "Keep objects present in all of the given iterables."},
-    {"isdisjoint", (PyCFunction)idset_isdisjoint, METH_O, "Test whether the sets have no common objects."},
+    {"isdisjoint", (PyCFunction)idset_or_keys_isdisjoint, METH_O, "Test whether the sets have no common objects."},
     {"issubset", (PyCFunction)idset_issubset, METH_O, "Test whether all objects are present in another iterable."},
     {"issuperset", (PyCFunction)idset_issuperset, METH_O, "Test whether all objects from another iterable are present."},
     {"pop", (PyCFunction)idset_pop, METH_NOARGS, "Remove and return an arbitrary object."},
@@ -1575,7 +1575,7 @@ static PyTypeObject IdentitySetType = {
     .tp_doc = "Mutable set whose objects are compared by identity.",
     .tp_traverse = (traverseproc)idset_traverse,
     .tp_clear = (inquiry)idset_clear_internal,
-    .tp_richcompare = idset_richcompare,
+    .tp_richcompare = idset_or_keys_richcompare,
     .tp_iter = (getiterfunc)idset_iter,
     .tp_methods = idset_methods,
     .tp_init = idset_init,
