@@ -760,7 +760,7 @@ iddict_copy(PyObject *self, PyObject *ignored)
         PyObject *name;
         PyObject *value;
         while (PyDict_Next(slots, &pos, &name, &value)) {
-            if (PyObject_SetAttr(result, name, value) < 0) {
+            if (PyObject_GenericSetAttr(result, name, value) < 0) {
                 Py_CLEAR(result);
                 break;
             }

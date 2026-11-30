@@ -24,6 +24,17 @@ def workloads(size: int) -> tuple[dict[str, Callable[[], object]], dict[str, int
     native_set = set(keys)
     native_small = set(keys[:8])
     views = mapping.keys()
+    disjoint_keys = [object() for _ in keys]
+    peers = {
+        'full': IdentityDict.fromkeys(keys).keys(),
+        'near': IdentityDict.fromkeys([*keys, object()]).keys(),
+        'half': IdentityDict.fromkeys(keys[: size // 2] + disjoint_keys[size // 2 :]).keys(),
+        'disjoint': IdentityDict.fromkeys(disjoint_keys).keys(),
+    }
+    sparse_mapping = IdentityDict.fromkeys(keys)
+    for key in keys[: -max(1, size // 100)]:
+        del sparse_mapping[key]
+    sparse_view = sparse_mapping.keys()
     proxy = SequenceProxy(keys)
     anchor = keys[size // 2]
     temporary = object()
@@ -43,6 +54,15 @@ def workloads(size: int) -> tuple[dict[str, Callable[[], object]], dict[str, int
     def move_to_end(data: OrderedDict[object, int] | NativeOrderedDict[object, int]) -> None:
         data.move_to_end(anchor, last=False)
         data.move_to_end(anchor)
+
+    def update_from_view() -> IdentitySet[object]:
+        result = IdentitySet()
+        result.update(views)
+        return result
+
+    def update_overlapping_view() -> IdentitySet[object]:
+        large.update(views)
+        return large
 
     mappings = {
         'dict': dict(pairs),
@@ -64,8 +84,15 @@ def workloads(size: int) -> tuple[dict[str, Callable[[], object]], dict[str, int
         'identity.difference_keys': lambda: small.difference(views),
         'identity.symmetric_difference': lambda: small ^ views,
         'identity.symmetric_difference_method': lambda: small.symmetric_difference(views),
+        'identity.construct_from_view': lambda: IdentitySet(views),
+        'identity.update_empty_from_view': update_from_view,
+        'identity.update_overlapping_view': update_overlapping_view,
+        'identity.construct_from_sparse_view': lambda: IdentitySet(sparse_view),
         'proxy.iterate': lambda: list(proxy),
     }
+    for name, peer in peers.items():
+        operations[f'identity.xor_set_view_{name}'] = lambda peer=peer: large ^ peer
+        operations[f'identity.xor_view_view_{name}'] = lambda peer=peer: views ^ peer
     for name, data in mappings.items():
         factory = type(data)
         operations[f'{name}.construct'] = lambda factory=factory: factory(pairs)
@@ -91,8 +118,10 @@ def measure(operation: Callable[[], object], number: int, rounds: int) -> dict[s
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
-    del result
-    return {'ns_per_call': round(duration * 1e9 / number), 'peak_bytes': peak}
+    metrics = {'ns_per_call': round(duration * 1e9 / number), 'peak_bytes': peak}
+    if isinstance(result, IdentitySet):
+        metrics['result_storage_bytes'] = getsizeof(result)
+    return metrics
 
 
 def main() -> None:

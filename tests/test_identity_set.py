@@ -2,6 +2,7 @@ import operator
 from collections.abc import Callable, Iterator, MutableSet
 from copy import copy
 from pickle import dumps, loads
+from sys import getsizeof
 from weakref import ref
 
 import pytest
@@ -36,6 +37,9 @@ def test_identity_set_does_not_call_hash_or_equality() -> None:
     right = IdentitySet([b])
     assert left & right == right
     assert left ^ right == IdentitySet([a])
+    view = IdentityDict.fromkeys([b]).keys()
+    left_view = IdentityDict.fromkeys([a, b]).keys()
+    assert left ^ view == view ^ left == left_view ^ view == IdentitySet([a])
     assert right < left
     assert left.isdisjoint([Item()])
 
@@ -405,10 +409,91 @@ def test_keys_view_native_scan_ignores_reentrant_mapping_contains() -> None:
     assert not small.isdisjoint(view)
     assert small < view
     assert source_view < view
+    expected = IdentitySet(view) - small
+    assert small ^ view == view ^ small == source_view ^ view == expected
+    assert small.symmetric_difference(view) == expected
     assert key in view
     small.difference_update(view)
     assert not small
     assert calls == []
+
+
+def test_native_symmetric_difference_returns_compact_independent_sets() -> None:
+    keys = [[i] for i in range(10_000)]
+    a, b = IdentitySet(keys), IdentitySet(keys)
+    d1, d2 = IdentityDict.fromkeys(keys), IdentityDict.fromkeys(keys)
+    v1, v2, alias = d1.keys(), d2.keys(), d1.keys()
+    assert v1 is not alias
+    for result in (a ^ a, a ^ b, a ^ v1, v1 ^ a, v1 ^ v2, v1 ^ alias, a.symmetric_difference(v1)):
+        assert type(result) is IdentitySet
+        assert not result
+        assert getsizeof(result) == getsizeof(IdentitySet())
+        result.add(keys[0])
+        assert len(result) == 1
+
+    unique = [0]
+    other = IdentityDict.fromkeys([*keys, unique]).keys()
+    for result in (a ^ other, other ^ a, v1 ^ other, a.symmetric_difference(other)):
+        assert len(result) == 1
+        assert next(iter(result)) is unique
+        assert getsizeof(result) == getsizeof(IdentitySet([unique]))
+    assert len(a) == len(b) == len(d1) == len(d2) == 10_000
+    assert list(d1) == keys and list(d2) == keys
+    assert {id(key) for key in a} == {id(key) for key in b} == {id(key) for key in keys}
+
+
+def test_identity_set_reserves_for_live_keys_in_sparse_view() -> None:
+    class NativeOnlyDict(IdentityDict[object, None]):
+        def __len__(self) -> int:
+            raise AssertionError
+
+        def __iter__(self) -> Iterator[object]:
+            raise AssertionError
+
+        def __contains__(self, key: object, /) -> bool:
+            raise AssertionError
+
+    keys = [object() for _ in range(10_000)]
+    mapping = NativeOnlyDict.fromkeys(keys)
+    for key in keys[:-1]:
+        del mapping[key]
+    view = mapping.keys()
+    expected = IdentitySet(keys[-1:])
+    result = IdentitySet(view)
+    updated: IdentitySet[object] = IdentitySet()
+    updated.update(view)
+    for members in (result, updated):
+        assert members == expected
+        assert getsizeof(members) == getsizeof(expected)
+
+
+@pytest.mark.parametrize(
+    'left_indices,right_indices',
+    [
+        ((), ()),
+        ((), (0,)),
+        ((0, 1), (1, 2)),
+        ((0, 1), (2, 3)),
+        ((0,), tuple(range(256))),
+    ],
+)
+def test_native_symmetric_difference_skips_deleted_entries(
+    left_indices: tuple[int, ...], right_indices: tuple[int, ...]
+) -> None:
+    keys = [[0] for _ in range(512)]
+    left_set, right_set = IdentitySet(keys), IdentitySet(keys)
+    left_mapping, right_mapping = IdentityDict.fromkeys(keys), IdentityDict.fromkeys(keys)
+    for i, key in enumerate(keys):
+        if i not in left_indices:
+            left_set.remove(key)
+            del left_mapping[key]
+        if i not in right_indices:
+            right_set.remove(key)
+            del right_mapping[key]
+    expected = {id(keys[i]) for i in set(left_indices) ^ set(right_indices)}
+    for left in (left_set, left_mapping.keys()):
+        for right in (right_set, right_mapping.keys()):
+            assert {id(key) for key in left ^ right} == expected
 
 
 def test_identity_set_inplace_xor_consumes_reentrant_iterable_before_toggling() -> None:

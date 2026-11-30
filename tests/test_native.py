@@ -512,6 +512,30 @@ def test_identity_dict_copy_protocol_and_pickle_restore_subclass_state() -> None
         assert clone.metadata == [1]
 
 
+def test_identity_dict_shallow_copies_restore_read_only_slot() -> None:
+    class ReadOnlyConfig(IdentityDict[str, int]):
+        __slots__ = ('token',)
+
+        def __init__(self, token: object) -> None:
+            object.__setattr__(self, 'token', token)
+            super().__init__()
+
+        def __setattr__(self, name: str, value: object) -> None:
+            raise AttributeError('read-only configuration')
+
+    token = object()
+    mapping = ReadOnlyConfig(token)
+    mapping['left'] = 1
+    shallow, copied, merged = mapping.copy(), copy(mapping), mapping | {'right': 2}
+    for clone in (shallow, copied, merged):
+        assert type(clone) is ReadOnlyConfig
+        assert getattr(clone, 'token') is token
+        with pytest.raises(AttributeError, match='read-only configuration'):
+            setattr(clone, 'token', object())
+    assert list(shallow.items()) == list(copied.items()) == list(mapping.items()) == [('left', 1)]
+    assert list(merged.items()) == [('left', 1), ('right', 2)]
+
+
 def test_identity_items_membership_uses_stored_values() -> None:
     class VirtualValues(IdentityDict[object, int]):
         def __getitem__(self, key: object, /) -> int:
