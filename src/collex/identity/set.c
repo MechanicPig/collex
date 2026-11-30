@@ -407,7 +407,7 @@ idset_from_operand(PyObject *other)
 static int
 idset_operator_accepts(PyObject *other)
 {
-    return idset_check(other) || iddict_keys_check(other) || PyAnySet_Check(other);
+    return idset_check(other) || iddictkeys_check(other) || PyAnySet_Check(other);
 }
 
 static PyObject *
@@ -511,7 +511,7 @@ idset_combine(IdentitySetObject *left, IdentitySetObject *right,
 static int
 idset_identity_operand(PyObject *op)
 {
-    return idset_check(op) || iddict_keys_check(op);
+    return idset_check(op) || iddictkeys_check(op);
 }
 
 static Py_ssize_t
@@ -520,7 +520,7 @@ idset_identity_size(PyObject *op)
     if (idset_check(op)) {
         return ((IdentitySetObject *)op)->used;
     }
-    IdentityDictObject *mapping = iddict_keys_mapping(op);
+    IdentityDictObject *mapping = iddictkeys_mapping(op);
     return mapping == NULL ? 0 : mapping->ma_used;
 }
 
@@ -531,7 +531,7 @@ idset_identity_scan_size(PyObject *op)
         IdentitySetObject *set = (IdentitySetObject *)op;
         return set->used == 0 ? 0 : set->mask + 1;
     }
-    IdentityDictObject *mapping = iddict_keys_mapping(op);
+    IdentityDictObject *mapping = iddictkeys_mapping(op);
     return mapping == NULL || mapping->ma_used == 0 ? 0 : mapping->ma_keys->dk_nentries;
 }
 
@@ -539,7 +539,7 @@ idset_identity_scan_size(PyObject *op)
 static IdentityDictKeysObject *
 idset_view_keys(PyObject *op)
 {
-    IdentityDictObject *mapping = iddict_keys_mapping(op);
+    IdentityDictObject *mapping = iddictkeys_mapping(op);
     return mapping == NULL || mapping->ma_used == 0 ? NULL : mapping->ma_keys;
 }
 
@@ -549,8 +549,8 @@ idset_update_internal(IdentitySetObject *self, PyObject *iterable)
     if (idset_check(iterable)) {
         return idset_merge(self, (IdentitySetObject *)iterable);
     }
-    if (iddict_keys_check(iterable)) {
-        IdentityDictObject *mapping = iddict_keys_mapping(iterable);
+    if (iddictkeys_check(iterable)) {
+        IdentityDictObject *mapping = iddictkeys_mapping(iterable);
         if (mapping == NULL || mapping->ma_used == 0) {
             return 0;
         }
@@ -605,7 +605,7 @@ idset_add_matching_view(IdentitySetObject *result, PyObject *source,
             return 0;
         }
         /* Set/set operations already use idset_combine(). */
-        IdentityDictObject *mapping = iddict_keys_mapping(other);
+        IdentityDictObject *mapping = iddictkeys_mapping(other);
         Py_ssize_t pos = 0;
         PyObject **slot;
         while ((slot = idset_next(set, &pos)) != NULL) {
@@ -622,7 +622,7 @@ idset_add_matching_view(IdentitySetObject *result, PyObject *source,
             return 0;
         }
         int other_is_set = idset_check(other);
-        IdentityDictObject *mapping = other_is_set ? NULL : iddict_keys_mapping(other);
+        IdentityDictObject *mapping = other_is_set ? NULL : iddictkeys_mapping(other);
         Py_ssize_t pos = 0;
         const IdentityDictEntry *entry;
         while ((entry = iddict_next(keys, &pos)) != NULL) {
@@ -692,7 +692,7 @@ idset_intersection(PyObject *container, PyObject *iterable)
         return NULL;
     }
     int container_is_set = idset_check(container);
-    IdentityDictObject *mapping = container_is_set ? NULL : iddict_keys_mapping(container);
+    IdentityDictObject *mapping = container_is_set ? NULL : iddictkeys_mapping(container);
     PyObject *key;
     int status;
     while ((status = PyIter_NextItem(it, &key)) > 0) {
@@ -745,7 +745,7 @@ idset_discard_from_iterable(IdentitySetObject *self, PyObject *other)
            Python while either table is being scanned. */
         if (idset_identity_scan_size(other) > self->mask + 1) {
             int other_is_set = idset_check(other);
-            IdentityDictObject *mapping = other_is_set ? NULL : iddict_keys_mapping(other);
+            IdentityDictObject *mapping = other_is_set ? NULL : iddictkeys_mapping(other);
             Py_ssize_t pos = 0;
             PyObject **slot;
             while ((slot = idset_next(self, &pos)) != NULL) {
@@ -812,7 +812,7 @@ static int
 idset_identity_all(PyObject *source, PyObject *other, int expected)
 {
     int other_is_set = idset_check(other);
-    IdentityDictObject *mapping = other_is_set ? NULL : iddict_keys_mapping(other);
+    IdentityDictObject *mapping = other_is_set ? NULL : iddictkeys_mapping(other);
     if (idset_check(source)) {
         IdentitySetObject *set = (IdentitySetObject *)source;
         if (set->used == 0) {
@@ -980,7 +980,7 @@ idset_test_membership(PyObject *self, PyObject *it, int expected)
         return NULL;
     }
     int self_is_set = idset_check(self);
-    IdentityDictObject *mapping = self_is_set ? NULL : iddict_keys_mapping(self);
+    IdentityDictObject *mapping = self_is_set ? NULL : iddictkeys_mapping(self);
     PyObject *key;
     int status;
     while ((status = PyIter_NextItem(it, &key)) > 0) {
@@ -1064,11 +1064,11 @@ idset_iterable_binary(PyObject *left, PyObject *right, enum idset_operation oper
         return (PyObject *)idset_intersection(left, right);
     }
     if (operation == IDSET_OP_SYMMETRIC_DIFFERENCE) {
-        int left_is_view = iddict_keys_check(left);
-        int right_is_view = iddict_keys_check(right);
+        int left_is_view = iddictkeys_check(left);
+        int right_is_view = iddictkeys_check(right);
         if ((left == right && idset_check(left)) ||
             (left_is_view && right_is_view &&
-             iddict_keys_mapping(left) == iddict_keys_mapping(right))) {
+             iddictkeys_mapping(left) == iddictkeys_mapping(right))) {
             return (PyObject *)idset_new_empty();
         }
         if ((left_is_view && idset_identity_operand(right)) ||
@@ -1083,7 +1083,7 @@ idset_iterable_binary(PyObject *left, PyObject *right, enum idset_operation oper
     if (operation == IDSET_OP_DIFFERENCE && idset_identity_operand(left) && idset_identity_operand(right)) {
         return (PyObject *)idset_select_identity(left, right, 0);
     }
-    if (operation == IDSET_OP_UNION || operation == IDSET_OP_DIFFERENCE || iddict_keys_check(right)) {
+    if (operation == IDSET_OP_UNION || operation == IDSET_OP_DIFFERENCE || iddictkeys_check(right)) {
         IdentitySetObject *result = idset_check(left) ?
             (IdentitySetObject *)idset_copy((IdentitySetObject *)left, NULL) :
             idset_from_operand(left);

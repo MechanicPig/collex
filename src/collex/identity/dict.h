@@ -52,14 +52,13 @@ iddict_next(IdentityDictKeysObject *keys, Py_ssize_t *pos)
 IdentityDictObject *iddict_copy_exact(IdentityDictObject *);
 int iddict_contains_key(IdentityDictObject *, PyObject *);
 PyObject *iddict_value_ref(IdentityDictObject *, PyObject *);
-int iddict_discard(IdentityDictObject *, PyObject *);
 
-enum iddict_view_kind { IDENTITY_KEYS, IDENTITY_ITEMS, IDENTITY_VALUES };
+enum iddictview_kind { IDDICT_KEYS, IDDICT_ITEMS, IDDICT_VALUES };
 
-PyObject *iddict_view_new(IdentityDictObject *, enum iddict_view_kind);
-PyObject *iddict_iter_new(IdentityDictObject *, enum iddict_view_kind, int);
+PyObject *iddictview_new(IdentityDictObject *, enum iddictview_kind);
+PyObject *iddictiter_new(IdentityDictObject *, enum iddictview_kind, int);
 int iddict_views_ready(PyObject *);
-int iddict_keys_check(PyObject *);
-IdentityDictObject *iddict_keys_mapping(PyObject *);
+int iddictkeys_check(PyObject *);
+IdentityDictObject *iddictkeys_mapping(PyObject *);
 
 #endif

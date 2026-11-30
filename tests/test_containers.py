@@ -28,6 +28,12 @@ def test_identity_dict_keeps_equal_unhashable_keys_separate() -> None:
 
 
 def test_identity_dict_repr_shows_entries_and_handles_recursion() -> None:
+    original = IdentityDict([([1], 'first'), ([1], 'second')])
+    rebuilt = eval(repr(original), {'__builtins__': {}, 'IdentityDict': IdentityDict})
+    assert type(rebuilt) is IdentityDict
+    assert list(rebuilt.items()) == [([1], 'first'), ([1], 'second')]
+    assert repr(IdentityDict()) == 'IdentityDict()'
+
     class NamedDict(IdentityDict[list[int], object]):
         pass
 
@@ -35,7 +41,7 @@ def test_identity_dict_repr_shows_entries_and_handles_recursion() -> None:
     mapping = NamedDict()
     mapping[first] = 'first'
     mapping[second] = mapping
-    assert repr(mapping) == "NamedDict([([1], 'first'), ([1], ...)])"
+    assert repr(mapping) == "NamedDict([([1], 'first'), ([1], NamedDict(...))])"
 
 
 def test_identity_dict_comparison_is_defined_for_identity_dicts() -> None:

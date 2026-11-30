@@ -127,7 +127,7 @@ iddict_table_size(size_t index_bytes, Py_ssize_t capacity)
 }
 
 static int
-iddict_allocate_table(IdentityDictObject *self, Py_ssize_t capacity)
+iddict_table_alloc(IdentityDictObject *self, Py_ssize_t capacity)
 {
     if ((size_t)capacity > PY_SSIZE_T_MAX / (sizeof(IdentityDictEntry) + sizeof(int64_t))) {
         PyErr_NoMemory();
@@ -166,7 +166,7 @@ iddict_allocate_table(IdentityDictObject *self, Py_ssize_t capacity)
 }
 
 static int
-iddict_resize_table(IdentityDictObject *self)
+iddict_table_resize(IdentityDictObject *self)
 {
     IdentityDictKeysObject *old = self->ma_keys;
     Py_ssize_t capacity = MIN_CAPACITY;
@@ -180,16 +180,14 @@ iddict_resize_table(IdentityDictObject *self)
             capacity *= 2;
         }
     }
-    if (iddict_allocate_table(self, capacity) < 0) {
+    if (iddict_table_alloc(self, capacity) < 0) {
         return -1;
     }
     if (old != NULL) {
-        IdentityDictEntry *entries = iddict_entries(old);
-        for (Py_ssize_t i = 0; i < old->dk_nentries; ++i) {
-            IdentityDictEntry entry = entries[i];
-            if (entry.me_key != NULL) {
-                iddict_append_entry(self, iddict_find_slot(self, entry.me_key), entry);
-            }
+        Py_ssize_t pos = 0;
+        const IdentityDictEntry *entry;
+        while ((entry = iddict_next(old, &pos)) != NULL) {
+            iddict_append_entry(self, iddict_find_slot(self, entry->me_key), *entry);
         }
         PyMem_Free(old);
     }
@@ -201,17 +199,18 @@ iddict_traverse(IdentityDictObject *self, visitproc visit, void *arg)
 {
     IdentityDictKeysObject *keys = self->ma_keys;
     if (keys != NULL) {
-        IdentityDictEntry *entries = iddict_entries(keys);
-        for (Py_ssize_t i = 0; i < keys->dk_nentries; ++i) {
-            Py_VISIT(entries[i].me_key);
-            Py_VISIT(entries[i].me_value);
+        Py_ssize_t pos = 0;
+        const IdentityDictEntry *entry;
+        while ((entry = iddict_next(keys, &pos)) != NULL) {
+            Py_VISIT(entry->me_key);
+            Py_VISIT(entry->me_value);
         }
     }
     return 0;
 }
 
 static int
-iddict_clear(IdentityDictObject *self)
+iddict_clear_internal(IdentityDictObject *self)
 {
     IdentityDictKeysObject *keys = self->ma_keys;
     if (keys == NULL) {
@@ -237,7 +236,7 @@ static void
 iddict_dealloc(IdentityDictObject *self)
 {
     PyObject_GC_UnTrack(self);
-    iddict_clear(self);
+    iddict_clear_internal(self);
     Py_TYPE(self)->tp_free((PyObject *)self);
 }
 
@@ -302,8 +301,8 @@ iddict_pop_at(IdentityDictObject *self, Py_ssize_t slot)
     return old.me_value;
 }
 
-int
-iddict_discard(IdentityDictObject *self, PyObject *key)
+static int
+iddict_discard_internal(IdentityDictObject *self, PyObject *key)
 {
     if (self->ma_used != 0) {
         Py_ssize_t slot = iddict_find_slot(self, key);
@@ -318,7 +317,7 @@ iddict_discard(IdentityDictObject *self, PyObject *key)
 static int
 iddict_remove(IdentityDictObject *self, PyObject *key)
 {
-    if (iddict_discard(self, key)) {
+    if (iddict_discard_internal(self, key)) {
         return 0;
     }
     iddict_key_error(key);
@@ -330,7 +329,7 @@ iddict_insert_missing(IdentityDictObject *self, PyObject *key, PyObject *value,
                Py_hash_t hash, Py_ssize_t slot)
 {
     if (self->ma_keys == NULL || self->ma_keys->dk_usable == 0) {
-        if (iddict_resize_table(self) < 0) {
+        if (iddict_table_resize(self) < 0) {
             return -1;
         }
         slot = iddict_probe_slot(self, key, hash);
@@ -341,7 +340,7 @@ iddict_insert_missing(IdentityDictObject *self, PyObject *key, PyObject *value,
 }
 
 static int
-iddict_ass_subscript(PyObject *op, PyObject *key, PyObject *value)
+iddict_ass_sub(PyObject *op, PyObject *key, PyObject *value)
 {
     IdentityDictObject *self = (IdentityDictObject *)op;
     if (value == NULL) {
@@ -378,13 +377,13 @@ iddict_contains_key(IdentityDictObject *self, PyObject *key)
 }
 
 static int
-iddict_table_contains(PyObject *op, PyObject *key)
+iddict_contains(PyObject *op, PyObject *key)
 {
     return iddict_contains_key((IdentityDictObject *)op, key);
 }
 
 static int
-iddict_table_copy(IdentityDictObject *dest, IdentityDictObject *src)
+iddict_copy_entries(IdentityDictObject *dest, IdentityDictObject *src)
 {
     if (src->ma_used == 0) {
         return 0;
@@ -394,7 +393,7 @@ iddict_table_copy(IdentityDictObject *dest, IdentityDictObject *src)
     while (iddict_usable_entries(capacity) < src->ma_used) {
         capacity *= 2;
     }
-    if (iddict_allocate_table(dest, capacity) < 0) {
+    if (iddict_table_alloc(dest, capacity) < 0) {
         return -1;
     }
     IdentityDictKeysObject *target = dest->ma_keys;
@@ -413,13 +412,12 @@ iddict_table_copy(IdentityDictObject *dest, IdentityDictObject *src)
         dest->ma_used = target->dk_nentries = source->dk_nentries;
     }
     else {
-        for (Py_ssize_t i = 0; i < source->dk_nentries; ++i) {
-            IdentityDictEntry entry = entries[i];
-            if (entry.me_key != NULL) {
-                Py_INCREF(entry.me_key);
-                Py_INCREF(entry.me_value);
-                iddict_append_entry(dest, iddict_find_slot(dest, entry.me_key), entry);
-            }
+        Py_ssize_t pos = 0;
+        const IdentityDictEntry *entry;
+        while ((entry = iddict_next(source, &pos)) != NULL) {
+            Py_INCREF(entry->me_key);
+            Py_INCREF(entry->me_value);
+            iddict_append_entry(dest, iddict_find_slot(dest, entry->me_key), *entry);
         }
     }
     ++dest->version;
@@ -430,7 +428,7 @@ static IdentityDictObject *
 iddict_copy_as(IdentityDictObject *self, PyTypeObject *type)
 {
     IdentityDictObject *copy = (IdentityDictObject *)iddict_new(type, NULL, NULL);
-    if (copy != NULL && iddict_table_copy(copy, self) < 0) {
+    if (copy != NULL && iddict_copy_entries(copy, self) < 0) {
         Py_CLEAR(copy);
     }
     return copy;
@@ -443,16 +441,16 @@ iddict_copy_exact(IdentityDictObject *self)
 }
 
 static int
-iddict_update_from_mapping(PyObject *self, PyObject *source, PyObject *keys)
+iddict_merge_mapping(PyObject *self, PyObject *other, PyObject *keys)
 {
-    PyObject *iterator = PyObject_GetIter(keys);
-    if (iterator == NULL) {
+    PyObject *it = PyObject_GetIter(keys);
+    if (it == NULL) {
         return -1;
     }
     PyObject *key;
     int status;
-    while ((status = PyIter_NextItem(iterator, &key)) > 0) {
-        PyObject *value = PyObject_GetItem(source, key);
+    while ((status = PyIter_NextItem(it, &key)) > 0) {
+        PyObject *value = PyObject_GetItem(other, key);
         status = value == NULL ? -1 : PyObject_SetItem(self, key, value);
         Py_XDECREF(value);
         Py_DECREF(key);
@@ -460,21 +458,21 @@ iddict_update_from_mapping(PyObject *self, PyObject *source, PyObject *keys)
             break;
         }
     }
-    Py_DECREF(iterator);
+    Py_DECREF(it);
     return status;
 }
 
 static int
-iddict_update_from_sequence(PyObject *self, PyObject *source)
+iddict_merge_pairs(PyObject *self, PyObject *iterable)
 {
-    PyObject *iterator = PyObject_GetIter(source);
-    if (iterator == NULL) {
+    PyObject *it = PyObject_GetIter(iterable);
+    if (it == NULL) {
         return -1;
     }
     PyObject *item;
     int status;
     Py_ssize_t i = 0;
-    while ((status = PyIter_NextItem(iterator, &item)) > 0) {
+    while ((status = PyIter_NextItem(it, &item)) > 0) {
         if (PyTuple_CheckExact(item) && PyTuple_GET_SIZE(item) == 2) {
             status = PyObject_SetItem(self, PyTuple_GET_ITEM(item, 0), PyTuple_GET_ITEM(item, 1));
             Py_DECREF(item);
@@ -507,21 +505,21 @@ iddict_update_from_sequence(PyObject *self, PyObject *source)
         }
         ++i;
     }
-    Py_DECREF(iterator);
+    Py_DECREF(it);
     return status;
 }
 
 static int
-iddict_update_from_object(PyObject *self, PyObject *source)
+iddict_update_internal(PyObject *self, PyObject *other)
 {
-    if (Py_IS_TYPE(self, &IdentityDictType) && Py_IS_TYPE(source, &IdentityDictType)) {
-        if (self == source) {
+    if (Py_IS_TYPE(self, &IdentityDictType) && Py_IS_TYPE(other, &IdentityDictType)) {
+        if (self == other) {
             return 0;
         }
         IdentityDictObject *dest = (IdentityDictObject *)self;
-        IdentityDictObject *src = (IdentityDictObject *)source;
+        IdentityDictObject *src = (IdentityDictObject *)other;
         if (dest->ma_keys == NULL) {
-            return iddict_table_copy(dest, src);
+            return iddict_copy_entries(dest, src);
         }
         uint64_t version = src->version;
         for (Py_ssize_t i = 0; src->ma_keys != NULL && i < src->ma_keys->dk_nentries; ++i) {
@@ -529,8 +527,8 @@ iddict_update_from_object(PyObject *self, PyObject *source)
             if (entry.me_key == NULL) {
                 continue;
             }
-            /* A replaced value's finalizer may mutate the source. */
-            if (iddict_ass_subscript(self, entry.me_key, entry.me_value) < 0) {
+            /* A replaced value's finalizer may mutate the source mapping. */
+            if (iddict_ass_sub(self, entry.me_key, entry.me_value) < 0) {
                 return -1;
             }
             if (src->version != version) {
@@ -541,31 +539,31 @@ iddict_update_from_object(PyObject *self, PyObject *source)
         return 0;
     }
     PyObject *method;
-    int has_keys = PyObject_GetOptionalAttrString(source, "keys", &method);
+    int has_keys = PyObject_GetOptionalAttrString(other, "keys", &method);
     if (has_keys < 0) {
         return -1;
     }
     if (!has_keys) {
-        return iddict_update_from_sequence(self, source);
+        return iddict_merge_pairs(self, other);
     }
     PyObject *keys = PyObject_CallNoArgs(method);
     Py_DECREF(method);
     if (keys == NULL) {
         return -1;
     }
-    int result = iddict_update_from_mapping(self, source, keys);
+    int result = iddict_merge_mapping(self, other, keys);
     Py_DECREF(keys);
     return result;
 }
 
 static int
-iddict_init(PyObject *self, PyObject *args, PyObject *kwargs)
+iddict_update_common(PyObject *self, PyObject *args, PyObject *kwargs)
 {
-    PyObject *source = NULL;
-    if (!PyArg_UnpackTuple(args, "IdentityDict", 0, 1, &source)) {
+    PyObject *other = NULL;
+    if (!PyArg_UnpackTuple(args, "IdentityDict", 0, 1, &other)) {
         return -1;
     }
-    if (source != NULL && iddict_update_from_object(self, source) < 0) {
+    if (other != NULL && iddict_update_internal(self, other) < 0) {
         return -1;
     }
     if (kwargs != NULL) {
@@ -573,7 +571,7 @@ iddict_init(PyObject *self, PyObject *args, PyObject *kwargs)
         if (keys == NULL) {
             return -1;
         }
-        int result = iddict_update_from_mapping(self, kwargs, keys);
+        int result = iddict_merge_mapping(self, kwargs, keys);
         Py_DECREF(keys);
         return result;
     }
@@ -583,16 +581,16 @@ iddict_init(PyObject *self, PyObject *args, PyObject *kwargs)
 static PyObject *
 iddict_update(PyObject *self, PyObject *args, PyObject *kwargs)
 {
-    if (iddict_init(self, args, kwargs) < 0) {
+    if (iddict_update_common(self, args, kwargs) < 0) {
         return NULL;
     }
     Py_RETURN_NONE;
 }
 
 static PyObject *
-iddict_clear_method(PyObject *op, PyObject *ignored)
+iddict_clear(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
-    iddict_clear((IdentityDictObject *)op);
+    iddict_clear_internal((IdentityDictObject *)self);
     Py_RETURN_NONE;
 }
 
@@ -705,13 +703,13 @@ iddict_popitem(PyObject *self, PyObject *ignored)
         PyTuple_SET_ITEM(item, 1, iddict_pop_at(mapping, slot));
         return item;
     }
-    PyObject *iterator = iddict_iter_new((IdentityDictObject *)self, IDENTITY_ITEMS, 1);
-    if (iterator == NULL) {
+    PyObject *it = iddictiter_new((IdentityDictObject *)self, IDDICT_ITEMS, 1);
+    if (it == NULL) {
         return NULL;
     }
     PyObject *item;
-    int found = PyIter_NextItem(iterator, &item);
-    Py_DECREF(iterator);
+    int found = PyIter_NextItem(it, &item);
+    Py_DECREF(it);
     if (found == 0) {
         PyErr_SetString(PyExc_KeyError, "IdentityDict is empty");
     }
@@ -819,7 +817,7 @@ iddict_reduce(IdentityDictObject *self, PyObject *ignored)
     PyObject *state = PyObject_CallMethod((PyObject *)self, "__getstate__", NULL);
     PyObject *result = NULL;
     if (state != NULL) {
-        PyObject *items = iddict_iter_new(self, IDENTITY_ITEMS, 0);
+        PyObject *items = iddictiter_new(self, IDDICT_ITEMS, 0);
         if (items != NULL) {
             result = PyTuple_Pack(5, newobj, args, state, Py_None, items);
             Py_DECREF(items);
@@ -878,52 +876,71 @@ iddict_richcompare(PyObject *left, PyObject *right, int op)
 static PyObject *
 iddict_repr(IdentityDictObject *self)
 {
-    int entered = Py_ReprEnter((PyObject *)self);
+    PyObject *op = (PyObject *)self;
+    int entered = Py_ReprEnter(op);
     if (entered < 0) {
         return NULL;
     }
-    if (entered) {
-        return PyUnicode_FromString("...");
+    PyObject *result = NULL;
+    PyObject *name = PyType_GetName(Py_TYPE(self));
+    if (name == NULL) {
+        goto done;
     }
-    PyObject *iterator = iddict_iter_new(self, IDENTITY_ITEMS, 0);
-    PyObject *items = iterator == NULL ? NULL : PySequence_List(iterator);
-    Py_XDECREF(iterator);
-    PyObject *name = items == NULL ? NULL : PyType_GetName(Py_TYPE(self));
-    PyObject *result = name == NULL ? NULL : PyUnicode_FromFormat("%U(%R)", name, items);
+    if (entered) {
+        result = PyUnicode_FromFormat("%U(...)", name);
+    }
+    else if (self->ma_used == 0) {
+        result = PyUnicode_FromFormat("%U()", name);
+    }
+    else {
+        PyObject *it = iddictiter_new(self, IDDICT_ITEMS, 0);
+        if (it == NULL) {
+            goto done;
+        }
+        PyObject *items = PySequence_List(it);
+        Py_DECREF(it);
+        if (items != NULL) {
+            result = PyUnicode_FromFormat("%U(%R)", name, items);
+            Py_DECREF(items);
+        }
+    }
+
+done:
     Py_XDECREF(name);
-    Py_XDECREF(items);
-    Py_ReprLeave((PyObject *)self);
+    if (!entered) {
+        Py_ReprLeave(op);
+    }
     return result;
 }
 
 static PyObject *
 iddict_iter(IdentityDictObject *self)
 {
-    return iddict_iter_new(self, IDENTITY_KEYS, 0);
+    return iddictiter_new(self, IDDICT_KEYS, 0);
 }
 
 static PyObject *
 iddict_reversed(IdentityDictObject *self, PyObject *ignored)
 {
-    return iddict_iter_new(self, IDENTITY_KEYS, 1);
+    return iddictiter_new(self, IDDICT_KEYS, 1);
 }
 
 static PyObject *
 iddict_keys(IdentityDictObject *self, PyObject *ignored)
 {
-    return iddict_view_new(self, IDENTITY_KEYS);
+    return iddictview_new(self, IDDICT_KEYS);
 }
 
 static PyObject *
 iddict_items(IdentityDictObject *self, PyObject *ignored)
 {
-    return iddict_view_new(self, IDENTITY_ITEMS);
+    return iddictview_new(self, IDDICT_ITEMS);
 }
 
 static PyObject *
 iddict_values(IdentityDictObject *self, PyObject *ignored)
 {
-    return iddict_view_new(self, IDENTITY_VALUES);
+    return iddictview_new(self, IDDICT_VALUES);
 }
 
 static PyObject *
@@ -935,7 +952,7 @@ iddict_or(PyObject *left, PyObject *right)
         Py_RETURN_NOTIMPLEMENTED;
     }
     PyObject *result = iddict_copy(left, NULL);
-    if (result != NULL && iddict_update_from_object(result, right) < 0) {
+    if (result != NULL && iddict_update_internal(result, right) < 0) {
         Py_CLEAR(result);
     }
     return result;
@@ -950,7 +967,7 @@ iddict_reflected_union(PyObject *self, PyObject *other)
 static PyObject *
 iddict_ior(PyObject *self, PyObject *other)
 {
-    if (iddict_update_from_object(self, other) < 0) {
+    if (iddict_update_internal(self, other) < 0) {
         return NULL;
     }
     return Py_NewRef(self);
@@ -974,7 +991,7 @@ static PyMethodDef iddict_methods[] = {
     {"__sizeof__", iddict_sizeof, METH_NOARGS, "Size of the object and its table in memory."},
     {"__reversed__", (PyCFunction)iddict_reversed, METH_NOARGS, NULL},
     {"__ror__", iddict_reflected_union, METH_O | METH_COEXIST, NULL},
-    {"clear", iddict_clear_method, METH_NOARGS, NULL},
+    {"clear", iddict_clear, METH_NOARGS, NULL},
     {"copy", iddict_copy, METH_NOARGS, NULL},
     {"fromkeys", iddict_fromkeys, METH_VARARGS | METH_CLASS, NULL},
     {"get", iddict_get, METH_VARARGS, NULL},
@@ -988,17 +1005,17 @@ static PyMethodDef iddict_methods[] = {
     {NULL},
 };
 
-static PyMappingMethods iddict_mapping = {
+static PyMappingMethods iddict_as_mapping = {
     .mp_length = iddict_length,
     .mp_subscript = iddict_subscript,
-    .mp_ass_subscript = iddict_ass_subscript,
+    .mp_ass_subscript = iddict_ass_sub,
 };
 
-static PySequenceMethods iddict_sequence = {
-    .sq_contains = iddict_table_contains,
+static PySequenceMethods iddict_as_sequence = {
+    .sq_contains = iddict_contains,
 };
 
-static PyNumberMethods iddict_number = {
+static PyNumberMethods iddict_as_number = {
     .nb_or = iddict_or,
     .nb_inplace_or = iddict_ior,
 };
@@ -1009,18 +1026,18 @@ static PyTypeObject IdentityDictType = {
     .tp_basicsize = sizeof(IdentityDictObject),
     .tp_dealloc = (destructor)iddict_dealloc,
     .tp_repr = (reprfunc)iddict_repr,
-    .tp_as_number = &iddict_number,
-    .tp_as_sequence = &iddict_sequence,
-    .tp_as_mapping = &iddict_mapping,
+    .tp_as_number = &iddict_as_number,
+    .tp_as_sequence = &iddict_as_sequence,
+    .tp_as_mapping = &iddict_as_mapping,
     .tp_hash = PyObject_HashNotImplemented,
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE,
     .tp_doc = "Mapping whose keys are compared by object identity.",
     .tp_traverse = (traverseproc)iddict_traverse,
-    .tp_clear = (inquiry)iddict_clear,
+    .tp_clear = (inquiry)iddict_clear_internal,
     .tp_richcompare = iddict_richcompare,
     .tp_iter = (getiterfunc)iddict_iter,
     .tp_methods = iddict_methods,
-    .tp_init = iddict_init,
+    .tp_init = iddict_update_common,
     .tp_new = iddict_new,
 };
 
