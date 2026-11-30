@@ -1,8 +1,8 @@
 import gc
 import pickle
 import weakref
-from collections.abc import Mapping, Reversible, Sequence, Set
-from copy import copy
+from collections.abc import Iterator, Mapping, Reversible, Sequence, Set
+from copy import copy, deepcopy
 from ctypes import c_ssize_t, py_object, pythonapi
 from operator import length_hint
 from types import MappingProxyType
@@ -176,6 +176,7 @@ def test_ordered_mapping_construction_and_pickle() -> None:
     assert isinstance(restored, OrderedDict)
     assert restored == mapping
     assert OrderedDict.fromkeys('ab', 1) == {'a': 1, 'b': 1}
+    assert OrderedDict.fromkeys(iterable='ab', value=1) == {'a': 1, 'b': 1}
 
 
 def test_casefold_dictionary_views_are_live() -> None:
@@ -261,7 +262,7 @@ def test_sequence_proxy_matches_sequence_patterns() -> None:
 
 
 @pytest.mark.parametrize('source', [{0: 1}, frozendict.fromkeys((0,), 1), type('D', (dict,), {})()])
-def test_sequence_proxy_rejects_mappings(source: object) -> None:
+def test_sequence_proxy_rejects_native_dicts(source: object) -> None:
     with pytest.raises(TypeError, match='requires a sequence'):
         SequenceProxy(cast(Sequence[int], source))
 
@@ -467,6 +468,76 @@ def test_identity_dictionary_views_follow_dict_protocol() -> None:
     assert items == IdentityDict([(a, 1), (b, 2), (c, 3)]).items()
     assert items != {(a, 1), (b, 2), (c, 3)}
     assert IdentitySet([b]) < keys
+
+
+class ConfiguredIdentityDict(IdentityDict[str, int]):
+    __slots__ = ('token', '__dict__')
+
+    def __init__(self, token: str) -> None:
+        self.token = token
+        self.metadata = [1]
+        super().__init__()
+
+
+def test_identity_dict_copy_and_union_preserve_subclass_entries() -> None:
+    mapping = ConfiguredIdentityDict('config')
+    mapping['left'] = 1
+    clone = mapping.copy()
+    merged = mapping | {'right': 2}
+    assert type(clone) is type(merged) is ConfiguredIdentityDict
+    assert list(clone.items()) == [('left', 1)]
+    assert list(merged.items()) == [('left', 1), ('right', 2)]
+    assert list(mapping.items()) == [('left', 1)]
+    assert clone.token == merged.token == mapping.token
+    assert clone.metadata is merged.metadata is mapping.metadata
+    assert vars(clone) is not vars(mapping)
+
+
+def test_identity_dict_copy_protocol_and_pickle_restore_subclass_state() -> None:
+    mapping = ConfiguredIdentityDict('config')
+    mapping['left'] = 1
+    shallow = copy(mapping)
+    assert shallow.metadata is mapping.metadata
+    for clone in (
+        shallow,
+        deepcopy(mapping),
+        *(
+            pickle.loads(pickle.dumps(mapping, protocol))
+            for protocol in range(pickle.HIGHEST_PROTOCOL + 1)
+        ),
+    ):
+        assert type(clone) is ConfiguredIdentityDict
+        assert list(clone.items()) == [('left', 1)]
+        assert clone.token == 'config'
+        assert clone.metadata == [1]
+
+
+def test_identity_items_membership_uses_stored_values() -> None:
+    class VirtualValues(IdentityDict[object, int]):
+        def __getitem__(self, key: object, /) -> int:
+            return 9
+
+    key = object()
+    items = VirtualValues([(key, 7)]).items()
+    assert list(items) == [(key, 7)]
+    assert (key, 7) in items
+    assert (key, 9) not in items
+    assert (object(), 9) not in items
+
+
+@pytest.mark.parametrize('value', [1, 2])
+def test_identity_items_difference_and_xor_use_left_snapshot(value: int) -> None:
+    key = object()
+    mapping: IdentityDict[object, int] = IdentityDict([(key, 1)])
+
+    def other() -> Iterator[tuple[object, int]]:
+        mapping[key] = 2
+        yield key, value
+        yield key, value
+
+    assert mapping.items() - other() == (set() if value == 1 else {(key, 1)})
+    mapping[key] = 1
+    assert mapping.items() ^ other() == (set() if value == 1 else {(key, 1), (key, 2)})
 
 
 def test_identity_items_xor_cancels_matching_unhashable_entries() -> None:

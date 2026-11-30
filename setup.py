@@ -9,6 +9,14 @@ class BuildExt(build_ext):
             # The strict editable tree can copy these outputs from build_lib.
             self.inplace = False
 
+    def build_extension(self, ext: Extension) -> None:
+        if ext.name == 'collex.identity._identity' and self.compiler.compiler_type in {
+            'unix',
+            'mingw32',
+        }:
+            ext.extra_compile_args.append('-fvisibility=hidden')
+        super().build_extension(ext)
+
 
 setup(
     cmdclass={'build_ext': BuildExt},

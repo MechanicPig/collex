@@ -13,29 +13,31 @@ static struct PyModuleDef proxy_module;
 static PyTypeObject SetProxyType;
 
 static int
-proxy_traverse(ProxyObject *proxy, visitproc visit, void *arg)
+proxy_traverse(PyObject *self, visitproc visit, void *arg)
 {
+    ProxyObject *proxy = (ProxyObject *)self;
     Py_VISIT(proxy->wrapped);
     return 0;
 }
 
 static int
-proxy_clear(ProxyObject *proxy)
+proxy_clear(PyObject *self)
 {
+    ProxyObject *proxy = (ProxyObject *)self;
     Py_CLEAR(proxy->wrapped);
     return 0;
 }
 
 static void
-proxy_dealloc(ProxyObject *proxy)
+proxy_dealloc(PyObject *self)
 {
-    PyObject_GC_UnTrack(proxy);
-    proxy_clear(proxy);
-    Py_TYPE(proxy)->tp_free((PyObject *)proxy);
+    PyObject_GC_UnTrack(self);
+    proxy_clear(self);
+    Py_TYPE(self)->tp_free(self);
 }
 
 static PyObject *
-proxy_argument(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+proxy_parse_arg(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     PyObject *source;
     if (!PyArg_UnpackTuple(args, type->tp_name, 1, 1, &source)) {
@@ -49,7 +51,7 @@ proxy_argument(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 }
 
 static PyObject *
-proxy_new(PyTypeObject *type, PyObject *source)
+proxy_alloc(PyTypeObject *type, PyObject *source)
 {
     ProxyObject *proxy = (ProxyObject *)type->tp_alloc(type, 0);
     if (proxy != NULL) {
@@ -61,7 +63,7 @@ proxy_new(PyTypeObject *type, PyObject *source)
 static PyObject *
 sequenceproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
-    PyObject *source = proxy_argument(type, args, kwargs);
+    PyObject *source = proxy_parse_arg(type, args, kwargs);
     if (source == NULL) {
         return NULL;
     }
@@ -69,59 +71,66 @@ sequenceproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
         PyErr_SetString(PyExc_TypeError, "SequenceProxy requires a sequence");
         return NULL;
     }
-    return proxy_new(type, source);
+    return proxy_alloc(type, source);
 }
 
 static PyObject *
-proxy_iter(ProxyObject *proxy)
+proxy_iter(PyObject *self)
 {
+    ProxyObject *proxy = (ProxyObject *)self;
     return PyObject_GetIter(proxy->wrapped);
 }
 
 static PyObject *
-sequenceproxy_reversed(ProxyObject *proxy, PyObject *ignored)
+sequenceproxy_reversed(PyObject *self, PyObject *Py_UNUSED(ignored))
 {
+    ProxyObject *proxy = (ProxyObject *)self;
     return PyObject_CallOneArg((PyObject *)&PyReversed_Type, proxy->wrapped);
 }
 
 static Py_ssize_t
-proxy_len(ProxyObject *proxy)
+proxy_len(PyObject *self)
 {
+    ProxyObject *proxy = (ProxyObject *)self;
     return PyObject_Length(proxy->wrapped);
 }
 
 static int
-proxy_contains(ProxyObject *proxy, PyObject *value)
+proxy_contains(PyObject *self, PyObject *value)
 {
+    ProxyObject *proxy = (ProxyObject *)self;
     return PySequence_Contains(proxy->wrapped, value);
 }
 
 static PyObject *
-proxy_repr(ProxyObject *proxy)
+proxy_repr(PyObject *self)
 {
-    int entered = Py_ReprEnter((PyObject *)proxy);
+    ProxyObject *proxy = (ProxyObject *)self;
+    int entered = Py_ReprEnter(self);
     if (entered < 0) {
         return NULL;
     }
     if (entered > 0) {
         return PyUnicode_FromString("...");
     }
-    PyObject *name = PyType_GetName(Py_TYPE(proxy));
+    PyObject *name = PyType_GetName(Py_TYPE(self));
     PyObject *result = name == NULL ? NULL : PyUnicode_FromFormat("%U(%R)", name, proxy->wrapped);
     Py_XDECREF(name);
-    Py_ReprLeave((PyObject *)proxy);
+    Py_ReprLeave(self);
     return result;
 }
 
 static PyObject *
-sequenceproxy_get(ProxyObject *proxy, PyObject *index)
+sequenceproxy_getitem(PyObject *self, PyObject *index)
 {
+    ProxyObject *proxy = (ProxyObject *)self;
     return PyObject_GetItem(proxy->wrapped, index);
 }
 
 static PyObject *
-sequenceproxy_item(ProxyObject *proxy, Py_ssize_t index)
+sequenceproxy_item(PyObject *self, Py_ssize_t index)
 {
+    ProxyObject *proxy = (ProxyObject *)self;
     PySequenceMethods *sequence = Py_TYPE(proxy->wrapped)->tp_as_sequence;
     if (sequence != NULL && sequence->sq_item != NULL) {
         /* The caller of this slot has already adjusted negative indices. */
@@ -132,14 +141,16 @@ sequenceproxy_item(ProxyObject *proxy, Py_ssize_t index)
 }
 
 static PyObject *
-sequenceproxy_count(ProxyObject *proxy, PyObject *value)
+sequenceproxy_count(PyObject *self, PyObject *value)
 {
+    ProxyObject *proxy = (ProxyObject *)self;
     return PyObject_CallMethod(proxy->wrapped, "count", "(O)", value);
 }
 
 static PyObject *
-sequenceproxy_index(ProxyObject *proxy, PyObject *args)
+sequenceproxy_index(PyObject *self, PyObject *args)
 {
+    ProxyObject *proxy = (ProxyObject *)self;
     PyObject *method = PyObject_GetAttrString(proxy->wrapped, "index");
     if (method == NULL) {
         return NULL;
@@ -152,7 +163,7 @@ sequenceproxy_index(ProxyObject *proxy, PyObject *args)
 static PyObject *
 setproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
-    PyObject *source = proxy_argument(type, args, kwargs);
+    PyObject *source = proxy_parse_arg(type, args, kwargs);
     if (source == NULL) {
         return NULL;
     }
@@ -175,19 +186,20 @@ setproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
             return NULL;
         }
     }
-    return proxy_new(type, source);
+    return proxy_alloc(type, source);
 }
 
 static PyObject *
-setproxy_operand(PyObject *object)
+setproxy_unwrap(PyObject *object)
 {
     return Py_IS_TYPE(object, &SetProxyType) ? ((ProxyObject *)object)->wrapped : object;
 }
 
 static PyObject *
-setproxy_isdisjoint(ProxyObject *proxy, PyObject *other)
+setproxy_isdisjoint(PyObject *self, PyObject *other)
 {
-    return PyObject_CallMethod(proxy->wrapped, "isdisjoint", "(O)", setproxy_operand(other));
+    ProxyObject *proxy = (ProxyObject *)self;
+    return PyObject_CallMethod(proxy->wrapped, "isdisjoint", "(O)", setproxy_unwrap(other));
 }
 
 /* Like mappingproxy's union, dispatch the operation on the wrapped objects.
@@ -195,64 +207,64 @@ setproxy_isdisjoint(ProxyObject *proxy, PyObject *other)
 static PyObject *
 setproxy_union(PyObject *left, PyObject *right)
 {
-    return PyNumber_Or(setproxy_operand(left), setproxy_operand(right));
+    return PyNumber_Or(setproxy_unwrap(left), setproxy_unwrap(right));
 }
 
 static PyObject *
 setproxy_intersection(PyObject *left, PyObject *right)
 {
-    return PyNumber_And(setproxy_operand(left), setproxy_operand(right));
+    return PyNumber_And(setproxy_unwrap(left), setproxy_unwrap(right));
 }
 
 static PyObject *
 setproxy_difference(PyObject *left, PyObject *right)
 {
-    return PyNumber_Subtract(setproxy_operand(left), setproxy_operand(right));
+    return PyNumber_Subtract(setproxy_unwrap(left), setproxy_unwrap(right));
 }
 
 static PyObject *
 setproxy_symmetric_difference(PyObject *left, PyObject *right)
 {
-    return PyNumber_Xor(setproxy_operand(left), setproxy_operand(right));
+    return PyNumber_Xor(setproxy_unwrap(left), setproxy_unwrap(right));
 }
 
 static PyObject *
-setproxy_richcompare(PyObject *left, PyObject *right, int op)
+setproxy_richcompare(PyObject *self, PyObject *other, int op)
 {
-    return PyObject_RichCompare(setproxy_operand(left), setproxy_operand(right), op);
+    return PyObject_RichCompare(setproxy_unwrap(self), setproxy_unwrap(other), op);
 }
 
 static PyMethodDef sequenceproxy_methods[] = {
     {"__class_getitem__", Py_GenericAlias, METH_O | METH_CLASS, NULL},
-    {"__reversed__", (PyCFunction)sequenceproxy_reversed, METH_NOARGS, NULL},
-    {"count", (PyCFunction)sequenceproxy_count, METH_O, NULL},
-    {"index", (PyCFunction)sequenceproxy_index, METH_VARARGS, NULL},
+    {"__reversed__", sequenceproxy_reversed, METH_NOARGS, NULL},
+    {"count", sequenceproxy_count, METH_O, NULL},
+    {"index", sequenceproxy_index, METH_VARARGS, NULL},
     {NULL},
 };
 
 static PyMethodDef setproxy_methods[] = {
     {"__class_getitem__", Py_GenericAlias, METH_O | METH_CLASS, NULL},
-    {"isdisjoint", (PyCFunction)setproxy_isdisjoint, METH_O, NULL},
+    {"isdisjoint", setproxy_isdisjoint, METH_O, NULL},
     {NULL},
 };
 
-static PyMappingMethods sequenceproxy_mapping = {
-    .mp_length = (lenfunc)proxy_len,
-    .mp_subscript = (binaryfunc)sequenceproxy_get,
+static PyMappingMethods sequenceproxy_as_mapping = {
+    .mp_length = proxy_len,
+    .mp_subscript = sequenceproxy_getitem,
 };
 
-static PySequenceMethods sequenceproxy_slots = {
-    .sq_length = (lenfunc)proxy_len,
-    .sq_item = (ssizeargfunc)sequenceproxy_item,
-    .sq_contains = (objobjproc)proxy_contains,
+static PySequenceMethods sequenceproxy_as_sequence = {
+    .sq_length = proxy_len,
+    .sq_item = sequenceproxy_item,
+    .sq_contains = proxy_contains,
 };
 
-static PySequenceMethods setproxy_sequence = {
-    .sq_length = (lenfunc)proxy_len,
-    .sq_contains = (objobjproc)proxy_contains,
+static PySequenceMethods setproxy_as_sequence = {
+    .sq_length = proxy_len,
+    .sq_contains = proxy_contains,
 };
 
-static PyNumberMethods setproxy_number = {
+static PyNumberMethods setproxy_as_number = {
     .nb_subtract = setproxy_difference,
     .nb_and = setproxy_intersection,
     .nb_xor = setproxy_symmetric_difference,
@@ -263,15 +275,15 @@ static PyTypeObject SequenceProxyType = {
     PyVarObject_HEAD_INIT(NULL, 0)
     .tp_name = "collex.SequenceProxy",
     .tp_basicsize = sizeof(ProxyObject),
-    .tp_dealloc = (destructor)proxy_dealloc,
-    .tp_repr = (reprfunc)proxy_repr,
-    .tp_as_sequence = &sequenceproxy_slots,
-    .tp_as_mapping = &sequenceproxy_mapping,
+    .tp_dealloc = proxy_dealloc,
+    .tp_repr = proxy_repr,
+    .tp_as_sequence = &sequenceproxy_as_sequence,
+    .tp_as_mapping = &sequenceproxy_as_mapping,
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_SEQUENCE,
     .tp_doc = "Live read-only view of a sequence.",
-    .tp_traverse = (traverseproc)proxy_traverse,
-    .tp_clear = (inquiry)proxy_clear,
-    .tp_iter = (getiterfunc)proxy_iter,
+    .tp_traverse = proxy_traverse,
+    .tp_clear = proxy_clear,
+    .tp_iter = proxy_iter,
     .tp_methods = sequenceproxy_methods,
     .tp_new = sequenceproxy_new,
 };
@@ -280,17 +292,17 @@ static PyTypeObject SetProxyType = {
     PyVarObject_HEAD_INIT(NULL, 0)
     .tp_name = "collex.SetProxy",
     .tp_basicsize = sizeof(ProxyObject),
-    .tp_dealloc = (destructor)proxy_dealloc,
-    .tp_repr = (reprfunc)proxy_repr,
-    .tp_as_number = &setproxy_number,
-    .tp_as_sequence = &setproxy_sequence,
+    .tp_dealloc = proxy_dealloc,
+    .tp_repr = proxy_repr,
+    .tp_as_number = &setproxy_as_number,
+    .tp_as_sequence = &setproxy_as_sequence,
     .tp_hash = PyObject_HashNotImplemented,
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
     .tp_doc = "Live read-only view of a set.",
-    .tp_traverse = (traverseproc)proxy_traverse,
-    .tp_clear = (inquiry)proxy_clear,
+    .tp_traverse = proxy_traverse,
+    .tp_clear = proxy_clear,
     .tp_richcompare = setproxy_richcompare,
-    .tp_iter = (getiterfunc)proxy_iter,
+    .tp_iter = proxy_iter,
     .tp_methods = setproxy_methods,
     .tp_new = setproxy_new,
 };

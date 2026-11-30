@@ -1,4 +1,5 @@
 #include "dict.h"
+#include "set.h"
 #include <stddef.h>
 #include <string.h>
 
@@ -78,7 +79,7 @@ static Py_ssize_t
 iddict_probe_slot(IdentityDictObject *self, PyObject *key, Py_hash_t hash)
 {
     IdentityDictKeysObject *keys = self->ma_keys;
-    IdentityEntry *entries = iddict_entries(keys);
+    IdentityDictEntry *entries = iddict_entries(keys);
     size_t mask = (size_t)iddict_table_capacity(keys) - 1;
     size_t perturb = (size_t)hash;
     size_t slot = perturb & mask;
@@ -109,7 +110,7 @@ iddict_find_slot(IdentityDictObject *self, PyObject *key)
 }
 
 static void
-iddict_append_entry(IdentityDictObject *self, Py_ssize_t slot, IdentityEntry entry)
+iddict_append_entry(IdentityDictObject *self, Py_ssize_t slot, IdentityDictEntry entry)
 {
     IdentityDictKeysObject *keys = self->ma_keys;
     iddict_set_index(keys, (size_t)slot, keys->dk_nentries);
@@ -122,13 +123,13 @@ static size_t
 iddict_table_size(size_t index_bytes, Py_ssize_t capacity)
 {
     return offsetof(IdentityDictKeysObject, dk_indices) + index_bytes +
-           (size_t)iddict_usable_entries(capacity) * sizeof(IdentityEntry);
+           (size_t)iddict_usable_entries(capacity) * sizeof(IdentityDictEntry);
 }
 
 static int
 iddict_allocate_table(IdentityDictObject *self, Py_ssize_t capacity)
 {
-    if ((size_t)capacity > PY_SSIZE_T_MAX / (sizeof(IdentityEntry) + sizeof(int64_t))) {
+    if ((size_t)capacity > PY_SSIZE_T_MAX / (sizeof(IdentityDictEntry) + sizeof(int64_t))) {
         PyErr_NoMemory();
         return -1;
     }
@@ -183,9 +184,9 @@ iddict_resize_table(IdentityDictObject *self)
         return -1;
     }
     if (old != NULL) {
-        IdentityEntry *entries = iddict_entries(old);
+        IdentityDictEntry *entries = iddict_entries(old);
         for (Py_ssize_t i = 0; i < old->dk_nentries; ++i) {
-            IdentityEntry entry = entries[i];
+            IdentityDictEntry entry = entries[i];
             if (entry.me_key != NULL) {
                 iddict_append_entry(self, iddict_find_slot(self, entry.me_key), entry);
             }
@@ -200,7 +201,7 @@ iddict_traverse(IdentityDictObject *self, visitproc visit, void *arg)
 {
     IdentityDictKeysObject *keys = self->ma_keys;
     if (keys != NULL) {
-        IdentityEntry *entries = iddict_entries(keys);
+        IdentityDictEntry *entries = iddict_entries(keys);
         for (Py_ssize_t i = 0; i < keys->dk_nentries; ++i) {
             Py_VISIT(entries[i].me_key);
             Py_VISIT(entries[i].me_value);
@@ -223,7 +224,7 @@ iddict_clear(IdentityDictObject *self)
     }
 
     /* Finalizers see the empty table and may safely insert new entries. */
-    IdentityEntry *entries = iddict_entries(keys);
+    IdentityDictEntry *entries = iddict_entries(keys);
     for (Py_ssize_t i = 0; i < keys->dk_nentries; ++i) {
         Py_XDECREF(entries[i].me_key);
         Py_XDECREF(entries[i].me_value);
@@ -256,7 +257,7 @@ iddict_key_error(PyObject *key)
     }
 }
 
-static IdentityEntry *
+static IdentityDictEntry *
 iddict_lookup_entry(IdentityDictObject *self, PyObject *key)
 {
     if (self->ma_used == 0) {
@@ -266,10 +267,10 @@ iddict_lookup_entry(IdentityDictObject *self, PyObject *key)
     return index < 0 ? NULL : &iddict_entries(self->ma_keys)[index];
 }
 
-static PyObject *
+PyObject *
 iddict_value_ref(IdentityDictObject *self, PyObject *key)
 {
-    IdentityEntry *entry = iddict_lookup_entry(self, key);
+    IdentityDictEntry *entry = self == NULL ? NULL : iddict_lookup_entry(self, key);
     return entry == NULL ? NULL : Py_NewRef(entry->me_value);
 }
 
@@ -287,10 +288,10 @@ static PyObject *
 iddict_pop_at(IdentityDictObject *self, Py_ssize_t slot)
 {
     IdentityDictKeysObject *keys = self->ma_keys;
-    IdentityEntry *entries = iddict_entries(keys);
-    IdentityEntry *entry = &entries[iddict_get_index(keys, (size_t)slot)];
-    IdentityEntry old = *entry;
-    *entry = (IdentityEntry){0};
+    IdentityDictEntry *entries = iddict_entries(keys);
+    IdentityDictEntry *entry = &entries[iddict_get_index(keys, (size_t)slot)];
+    IdentityDictEntry old = *entry;
+    *entry = (IdentityDictEntry){0};
     iddict_set_index(keys, (size_t)slot, INDEX_DUMMY);
     --self->ma_used;
     while (keys->dk_nentries > 0 && entries[keys->dk_nentries - 1].me_key == NULL) {
@@ -334,7 +335,7 @@ iddict_insert_missing(IdentityDictObject *self, PyObject *key, PyObject *value,
         }
         slot = iddict_probe_slot(self, key, hash);
     }
-    iddict_append_entry(self, slot, (IdentityEntry){Py_NewRef(key), Py_NewRef(value)});
+    iddict_append_entry(self, slot, (IdentityDictEntry){Py_NewRef(key), Py_NewRef(value)});
     ++self->version;
     return 0;
 }
@@ -352,7 +353,7 @@ iddict_ass_subscript(PyObject *op, PyObject *key, PyObject *value)
         slot = iddict_probe_slot(self, key, hash);
         Py_ssize_t index = iddict_get_index(self->ma_keys, (size_t)slot);
         if (index >= 0) {
-            IdentityEntry *entry = &iddict_entries(self->ma_keys)[index];
+            IdentityDictEntry *entry = &iddict_entries(self->ma_keys)[index];
             PyObject *old = entry->me_value;
             if (old != value) {
                 entry->me_value = Py_NewRef(value);
@@ -397,12 +398,12 @@ iddict_table_copy(IdentityDictObject *dest, IdentityDictObject *src)
         return -1;
     }
     IdentityDictKeysObject *target = dest->ma_keys;
-    IdentityEntry *entries = iddict_entries(source);
+    IdentityDictEntry *entries = iddict_entries(source);
     if (capacity == iddict_table_capacity(source) &&
         source->dk_usable == iddict_usable_entries(capacity) - src->ma_used) {
         size_t bytes = iddict_index_bytes(source);
         memcpy(target->dk_indices, source->dk_indices, bytes);
-        IdentityEntry *copied = iddict_entries(target);
+        IdentityDictEntry *copied = iddict_entries(target);
         memcpy(copied, entries, (size_t)source->dk_nentries * sizeof(*copied));
         for (Py_ssize_t i = 0; i < source->dk_nentries; ++i) {
             Py_INCREF(copied[i].me_key);
@@ -413,7 +414,7 @@ iddict_table_copy(IdentityDictObject *dest, IdentityDictObject *src)
     }
     else {
         for (Py_ssize_t i = 0; i < source->dk_nentries; ++i) {
-            IdentityEntry entry = entries[i];
+            IdentityDictEntry entry = entries[i];
             if (entry.me_key != NULL) {
                 Py_INCREF(entry.me_key);
                 Py_INCREF(entry.me_value);
@@ -425,14 +426,20 @@ iddict_table_copy(IdentityDictObject *dest, IdentityDictObject *src)
     return 0;
 }
 
-IdentityDictObject *
-iddict_copy_exact(IdentityDictObject *source)
+static IdentityDictObject *
+iddict_copy_as(IdentityDictObject *self, PyTypeObject *type)
 {
-    IdentityDictObject *copy = (IdentityDictObject *)iddict_new(&IdentityDictType, NULL, NULL);
-    if (copy != NULL && iddict_table_copy(copy, source) < 0) {
+    IdentityDictObject *copy = (IdentityDictObject *)iddict_new(type, NULL, NULL);
+    if (copy != NULL && iddict_table_copy(copy, self) < 0) {
         Py_CLEAR(copy);
     }
     return copy;
+}
+
+IdentityDictObject *
+iddict_copy_exact(IdentityDictObject *self)
+{
+    return iddict_copy_as(self, &IdentityDictType);
 }
 
 static int
@@ -518,7 +525,7 @@ iddict_update_from_object(PyObject *self, PyObject *source)
         }
         uint64_t version = src->version;
         for (Py_ssize_t i = 0; src->ma_keys != NULL && i < src->ma_keys->dk_nentries; ++i) {
-            IdentityEntry entry = iddict_entries(src->ma_keys)[i];
+            IdentityDictEntry entry = iddict_entries(src->ma_keys)[i];
             if (entry.me_key == NULL) {
                 continue;
             }
@@ -721,10 +728,46 @@ iddict_popitem(PyObject *self, PyObject *ignored)
 static PyObject *
 iddict_copy(PyObject *self, PyObject *ignored)
 {
-    if (Py_IS_TYPE(self, &IdentityDictType)) {
-        return (PyObject *)iddict_copy_exact((IdentityDictObject *)self);
+    PyObject *result = (PyObject *)iddict_copy_as((IdentityDictObject *)self, Py_TYPE(self));
+    if (result == NULL || Py_IS_TYPE(self, &IdentityDictType)) {
+        return result;
     }
-    return PyObject_CallOneArg((PyObject *)Py_TYPE(self), self);
+
+    /* Copy the ordinary Python attributes of the subtype without running
+       its constructor or opting into custom serialization hooks. */
+    PyObject *getstate = PyObject_GetAttrString((PyObject *)&PyBaseObject_Type, "__getstate__");
+    PyObject *state = getstate == NULL ? NULL : PyObject_CallOneArg(getstate, self);
+    Py_XDECREF(getstate);
+    if (state == NULL) {
+        Py_DECREF(result);
+        return NULL;
+    }
+    PyObject *attributes = state;
+    PyObject *slots = NULL;
+    if (PyTuple_Check(state)) {
+        attributes = PyTuple_GET_ITEM(state, 0);
+        slots = PyTuple_GET_ITEM(state, 1);
+    }
+    if (attributes != Py_None) {
+        PyObject *dict = PyDict_Copy(attributes);
+        if (dict == NULL || PyObject_GenericSetDict(result, dict, NULL) < 0) {
+            Py_CLEAR(result);
+        }
+        Py_XDECREF(dict);
+    }
+    if (result != NULL && slots != NULL) {
+        Py_ssize_t pos = 0;
+        PyObject *name;
+        PyObject *value;
+        while (PyDict_Next(slots, &pos, &name, &value)) {
+            if (PyObject_SetAttr(result, name, value) < 0) {
+                Py_CLEAR(result);
+                break;
+            }
+        }
+    }
+    Py_DECREF(state);
+    return result;
 }
 
 static PyObject *
@@ -762,21 +805,29 @@ iddict_fromkeys(PyObject *type, PyObject *args)
 static PyObject *
 iddict_reduce(IdentityDictObject *self, PyObject *ignored)
 {
-    PyObject *args = PyTuple_New(0);
+    /* Rebuild the native storage without calling a subclass constructor.
+       The pickle protocol restores the entries and then the instance state. */
+    PyObject *newobj = PyObject_GetAttrString((PyObject *)&IdentityDictType, "__new__");
+    if (newobj == NULL) {
+        return NULL;
+    }
+    PyObject *args = PyTuple_Pack(1, Py_TYPE(self));
     if (args == NULL) {
+        Py_DECREF(newobj);
         return NULL;
     }
-    PyObject *state;
-    if (PyObject_GetOptionalAttrString((PyObject *)self, "__dict__", &state) < 0) {
-        Py_DECREF(args);
-        return NULL;
+    PyObject *state = PyObject_CallMethod((PyObject *)self, "__getstate__", NULL);
+    PyObject *result = NULL;
+    if (state != NULL) {
+        PyObject *items = iddict_iter_new(self, IDENTITY_ITEMS, 0);
+        if (items != NULL) {
+            result = PyTuple_Pack(5, newobj, args, state, Py_None, items);
+            Py_DECREF(items);
+        }
+        Py_DECREF(state);
     }
-    PyObject *items = iddict_iter_new(self, IDENTITY_ITEMS, 0);
-    PyObject *result = items == NULL ? NULL :
-        PyTuple_Pack(5, Py_TYPE(self), args, state == NULL ? Py_None : state, Py_None, items);
     Py_DECREF(args);
-    Py_XDECREF(state);
-    Py_XDECREF(items);
+    Py_DECREF(newobj);
     return result;
 }
 
@@ -798,7 +849,7 @@ iddict_richcompare(PyObject *left, PyObject *right, int op)
     uint64_t a_version = a->version;
     uint64_t b_version = b->version;
     for (Py_ssize_t i = 0; a->ma_keys != NULL && i < a->ma_keys->dk_nentries; ++i) {
-        IdentityEntry entry = iddict_entries(a->ma_keys)[i];
+        IdentityDictEntry entry = iddict_entries(a->ma_keys)[i];
         if (entry.me_key == NULL) {
             continue;
         }
@@ -883,7 +934,7 @@ iddict_or(PyObject *left, PyObject *right)
         !(PyObject_TypeCheck(right, &IdentityDictType) || PyAnyDict_Check(right))) {
         Py_RETURN_NOTIMPLEMENTED;
     }
-    PyObject *result = PyObject_CallOneArg((PyObject *)Py_TYPE(left), left);
+    PyObject *result = iddict_copy(left, NULL);
     if (result != NULL && iddict_update_from_object(result, right) < 0) {
         Py_CLEAR(result);
     }
@@ -972,8 +1023,6 @@ static PyTypeObject IdentityDictType = {
     .tp_init = iddict_init,
     .tp_new = iddict_new,
 };
-
-int idset_ready(PyObject *module, PyObject *abc);
 
 static struct PyModuleDef identity_module = {
     PyModuleDef_HEAD_INIT,

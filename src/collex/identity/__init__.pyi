@@ -5,7 +5,6 @@ from collections.abc import (
     KeysView,
     MutableMapping,
     MutableSet,
-    Set as AbstractSet,
     ValuesView,
 )
 from types import MappingProxyType
@@ -14,6 +13,7 @@ from typing import Self, overload
 from _typeshed import SupportsKeysAndGetItem
 
 type _Source[K, V] = SupportsKeysAndGetItem[K, V] | Iterable[tuple[K, V]]
+type _SetOperand[T] = set[T] | frozenset[T] | IdentitySet[T] | _IdentityKeys[T, object]
 
 class _IdentityKeys[K, V](KeysView[K]):
     @property
@@ -82,11 +82,12 @@ class IdentitySet[T](MutableSet[T]):
     def symmetric_difference_update(self, other: Iterable[T], /) -> None: ...
     def issubset(self, other: Iterable[object], /) -> bool: ...
     def issuperset(self, other: Iterable[object], /) -> bool: ...
-    def __and__(self, other: AbstractSet[object], /) -> IdentitySet[T]: ...
-    def __or__[S](self, other: AbstractSet[S], /) -> IdentitySet[T | S]: ...
-    def __sub__(self, other: AbstractSet[object], /) -> IdentitySet[T]: ...
-    def __xor__[S](self, other: AbstractSet[S], /) -> IdentitySet[T | S]: ...
-    def __ior__(self, other: AbstractSet[T], /) -> Self: ...
-    def __iand__(self, other: AbstractSet[object], /) -> Self: ...
-    def __isub__(self, other: AbstractSet[object], /) -> Self: ...
-    def __ixor__(self, other: AbstractSet[T], /) -> Self: ...
+    # Other Set implementations can handle the operation through their reflected methods.
+    def __and__[S](self, other: _SetOperand[S], /) -> IdentitySet[T]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __or__[S](self, other: _SetOperand[S], /) -> IdentitySet[T | S]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __sub__[S](self, other: _SetOperand[S], /) -> IdentitySet[T]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __xor__[S](self, other: _SetOperand[S], /) -> IdentitySet[T | S]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __ior__(self, other: _SetOperand[T], /) -> Self: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __iand__[S](self, other: _SetOperand[S], /) -> Self: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __isub__[S](self, other: _SetOperand[S], /) -> Self: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __ixor__(self, other: _SetOperand[T], /) -> Self: ...  # pyright: ignore[reportIncompatibleMethodOverride]

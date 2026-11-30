@@ -6,7 +6,7 @@
 typedef struct {
     PyObject *me_key;
     PyObject *me_value;
-} IdentityEntry;
+} IdentityDictEntry;
 
 typedef struct {
     uint8_t dk_log2_size;
@@ -29,14 +29,15 @@ iddict_index_bytes(const IdentityDictKeysObject *keys)
     return (size_t)1 << keys->dk_log2_index_bytes;
 }
 
-static inline IdentityEntry *
+static inline IdentityDictEntry *
 iddict_entries(IdentityDictKeysObject *keys)
 {
-    return (IdentityEntry *)(keys->dk_indices + iddict_index_bytes(keys));
+    return (IdentityDictEntry *)(keys->dk_indices + iddict_index_bytes(keys));
 }
 
 IdentityDictObject *iddict_copy_exact(IdentityDictObject *);
 int iddict_contains_key(IdentityDictObject *, PyObject *);
+PyObject *iddict_value_ref(IdentityDictObject *, PyObject *);
 int iddict_discard(IdentityDictObject *, PyObject *);
 
 enum iddict_view_kind { IDENTITY_KEYS, IDENTITY_ITEMS, IDENTITY_VALUES };
