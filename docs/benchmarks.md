@@ -2,7 +2,97 @@
 
 Run `uv run python benchmarks/containers.py` in each build. By default the benchmark uses 100, 1,000, 10,000, and 100,000 objects, 100 calls per round, and the fastest of five rounds. Pass `--size` repeatedly to select sizes. Peak allocations are measured separately with `tracemalloc` during one call. Shallow storage is measured with `sys.getsizeof()` on populated containers and includes their owned table allocations. Shared keys, values, and allocator overhead beyond `getsizeof()` are excluded.
 
-## Storage and native-container comparisons
+## Native identity operations on CPython 3.15.2
+
+Compared baseline `a40f546` with `1e8d117` on Linux x86-64 under WSL2 (kernel 6.18.58.1, AMD Ryzen 7 8840HX). Both extensions used GCC 15.2.0 with `CFLAGS="-O2 -Werror"` and ran under the same CPython 3.15.2 release interpreter, pinned to the same logical CPU.
+
+Both builds used the workloads from this revision with `--size 100 --size 1000 --size 10000 --size 100000 --number 30 --rounds 5`. The runs alternated baseline/revised and revised/baseline. Time is the median of the two fastest-round values, in ns/call. Peak is the maximum of two independently traced single calls. Retained storage is the returned set’s shallow `getsizeof()`, measured after tracing and outside timing. Input containers and their keys were built in advance. The populated update reuses an existing set with identical membership, so its retained size includes that existing table and its peak only measures additional allocation. The sparse view retains the last 1% of its keys after deletions.
+
+Each measurement shows baseline → revised.
+
+### 100 input keys
+
+| Workload | ns/call | Peak bytes | Retained bytes |
+| --- | ---: | ---: | ---: |
+| Set / view XOR, full overlap | 1,164 → 988 | 2,192 → 144 | 2,192 → 144 |
+| View / view XOR, full overlap | 1,379 → 1,016 | 5,264 → 144 | 4,240 → 144 |
+| Set / view XOR, one survivor | 1,175 → 1,004 | 2,192 → 144 | 2,192 → 144 |
+| View / view XOR, one survivor | 1,509 → 1,088 | 5,264 → 144 | 4,240 → 144 |
+| Set / view XOR, half overlap | 1,352 → 2,608 | 2,192 → 5,264 | 2,192 → 4,240 |
+| View / view XOR, half overlap | 1,577 → 2,052 | 5,264 → 5,264 | 4,240 → 4,240 |
+| Set / view XOR, disjoint | 2,013 → 2,414 | 10,384 → 5,264 | 8,336 → 4,240 |
+| View / view XOR, disjoint | 1,616 → 2,326 | 5,264 → 5,264 | 4,240 → 4,240 |
+| 8 vs N XOR operator | 1,096 → 1,451 | 2,448 → 5,264 | 2,192 → 4,240 |
+| 8 vs N symmetric_difference() | 1,048 → 1,452 | 2,448 → 5,264 | 2,192 → 4,240 |
+| Construct from view | 1,016 → 620 | 5,264 → 2,192 | 4,240 → 2,192 |
+| Update an empty set from view | 974 → 660 | 5,264 → 2,192 | 4,240 → 2,192 |
+| Update a populated set from identical view | 472 → 476 | 0 → 0 | 4,240 → 4,240 |
+| Construct from sparse view | 94 → 120 | 144 → 144 | 144 → 144 |
+
+### 1,000 input keys
+
+| Workload | ns/call | Peak bytes | Retained bytes |
+| --- | ---: | ---: | ---: |
+| Set / view XOR, full overlap | 6,002 → 9,338 | 16,528 → 144 | 16,528 → 144 |
+| View / view XOR, full overlap | 10,770 → 12,217 | 20,624 → 144 | 16,528 → 144 |
+| Set / view XOR, one survivor | 6,536 → 10,096 | 16,528 → 144 | 16,528 → 144 |
+| View / view XOR, one survivor | 11,452 → 13,212 | 20,624 → 144 | 16,528 → 144 |
+| Set / view XOR, half overlap | 18,548 → 28,468 | 49,296 → 20,624 | 32,912 → 16,528 |
+| View / view XOR, half overlap | 21,890 → 26,260 | 49,296 → 20,624 | 32,912 → 16,528 |
+| Set / view XOR, disjoint | 23,530 → 38,857 | 82,064 → 82,064 | 65,680 → 65,680 |
+| View / view XOR, disjoint | 27,758 → 37,636 | 82,064 → 82,064 | 65,680 → 65,680 |
+| 8 vs N XOR operator | 7,373 → 12,499 | 16,784 → 20,624 | 16,528 → 16,528 |
+| 8 vs N symmetric_difference() | 7,402 → 11,692 | 16,784 → 20,624 | 16,528 → 16,528 |
+| Construct from view | 6,922 → 5,148 | 20,624 → 16,528 | 16,528 → 16,528 |
+| Update an empty set from view | 6,830 → 5,166 | 20,624 → 16,528 | 16,528 → 16,528 |
+| Update a populated set from identical view | 4,286 → 4,421 | 0 → 0 | 16,528 → 16,528 |
+| Construct from sparse view | 533 → 516 | 400 → 400 | 400 → 400 |
+
+### 10,000 input keys
+
+| Workload | ns/call | Peak bytes | Retained bytes |
+| --- | ---: | ---: | ---: |
+| Set / view XOR, full overlap | 77,144 → 150,421 | 262,288 → 144 | 262,288 → 144 |
+| View / view XOR, full overlap | 172,044 → 123,551 | 327,824 → 144 | 262,288 → 144 |
+| Set / view XOR, one survivor | 89,740 → 112,070 | 262,288 → 144 | 262,288 → 144 |
+| View / view XOR, one survivor | 173,302 → 110,933 | 327,824 → 144 | 262,288 → 144 |
+| Set / view XOR, half overlap | 130,244 → 216,166 | 262,288 → 327,824 | 262,288 → 262,288 |
+| View / view XOR, half overlap | 187,168 → 245,866 | 327,824 → 327,824 | 262,288 → 262,288 |
+| Set / view XOR, disjoint | 376,975 → 461,614 | 1,310,864 → 1,310,864 | 1,048,720 → 1,048,720 |
+| View / view XOR, disjoint | 458,739 → 595,092 | 1,310,864 → 1,310,864 | 1,048,720 → 1,048,720 |
+| 8 vs N XOR operator | 100,372 → 156,060 | 262,544 → 327,824 | 262,288 → 262,288 |
+| 8 vs N symmetric_difference() | 103,322 → 169,462 | 262,544 → 327,824 | 262,288 → 262,288 |
+| Construct from view | 109,321 → 93,114 | 327,824 → 262,288 | 262,288 → 262,288 |
+| Update an empty set from view | 108,408 → 94,340 | 327,824 → 262,288 | 262,288 → 262,288 |
+| Update a populated set from identical view | 46,634 → 60,730 | 0 → 0 | 262,288 → 262,288 |
+| Construct from sparse view | 5,107 → 5,010 | 5,264 → 2,192 | 4,240 → 2,192 |
+
+### 100,000 input keys
+
+| Workload | ns/call | Peak bytes | Retained bytes |
+| --- | ---: | ---: | ---: |
+| Set / view XOR, full overlap | 1,025,214 → 1,195,619 | 2,097,296 → 144 | 2,097,296 → 144 |
+| View / view XOR, full overlap | 2,360,372 → 1,270,139 | 3,145,872 → 144 | 2,097,296 → 144 |
+| Set / view XOR, one survivor | 980,088 → 1,223,217 | 2,097,296 → 144 | 2,097,296 → 144 |
+| View / view XOR, one survivor | 2,377,411 → 1,201,332 | 3,145,872 → 144 | 2,097,296 → 144 |
+| Set / view XOR, half overlap | 1,988,794 → 2,745,770 | 2,097,296 → 3,145,872 | 2,097,296 → 2,097,296 |
+| View / view XOR, half overlap | 3,615,644 → 2,641,608 | 3,145,872 → 3,145,872 | 2,097,296 → 2,097,296 |
+| Set / view XOR, disjoint | 3,717,707 → 8,070,529 | 6,291,600 → 6,291,600 | 4,194,448 → 4,194,448 |
+| View / view XOR, disjoint | 5,176,629 → 7,826,726 | 6,291,600 → 6,291,600 | 4,194,448 → 4,194,448 |
+| 8 vs N XOR operator | 1,340,448 → 2,295,344 | 2,097,552 → 3,145,872 | 2,097,296 → 2,097,296 |
+| 8 vs N symmetric_difference() | 1,167,336 → 2,065,958 | 2,097,552 → 3,145,872 | 2,097,296 → 2,097,296 |
+| Construct from view | 1,633,956 → 763,526 | 3,145,872 → 2,097,296 | 2,097,296 → 2,097,296 |
+| Update an empty set from view | 1,556,390 → 705,816 | 3,145,872 → 2,097,296 | 2,097,296 → 2,097,296 |
+| Update a populated set from identical view | 589,870 → 521,887 | 0 → 0 | 2,097,296 → 2,097,296 |
+| Construct from sparse view | 63,490 → 46,125 | 20,624 → 16,528 | 16,528 → 16,528 |
+
+The new symmetric difference keeps storage proportional to the surviving keys. At 100,000 keys, equal or nearly equal results retain 144 B in this build, down from roughly 2 MiB. Disjoint mixed operands took about twice as long at that size. The 8 vs N workload also ran slower and reached a higher peak while growing the result. Both cases emit most input keys, and the two scans deliberately keep input-sized preallocation out of the general symmetric-difference path.
+
+Reserving an unused destination from the live view count saves repeated growth. At 100,000 live keys, the peak for construction or an empty update fell from roughly 3 MiB to 2 MiB. An already populated destination took the existing update path and added no traced allocations. Sparse input storage was scanned as before, with result capacity based on the live count.
+
+## Historical Windows measurements
+
+### Storage and native-container comparisons
 
 Windows x86-64, CPython 3.15.2, Zig 0.16.0 with `-O2`, 30 calls per round. Construction uses the same prebuilt pairs or object list for both implementations. The identity comparisons use the same object instances on both sides.
 
@@ -27,7 +117,7 @@ At 10,000 entries, `6632f8a` used 207,616 B for IdentityDict and 524,504 B for I
 | collections / collex OrderedDict `move_to_end` twice | 90 | 173 |
 | collections / collex OrderedDict key iteration | 104,770 | 32,293 |
 
-## Identity operation scaling
+### Identity operation scaling
 
 An IdentitySet of eight objects is used against a keys view containing all eight and up to 100,000 keys. Measurements compare `6632f8a` with the revised build. Timings are nanoseconds per call.
 
@@ -40,7 +130,7 @@ An IdentitySet of eight objects is used against a keys view containing all eight
 
 At 10,000 keys, peak traced allocation for the symmetric difference method went from 1,180,080 B to 262,544 B. The returned difference only scans the small left operand in this workload. Symmetric difference still has to visit the full source to emit its distinct keys.
 
-## Earlier benchmark baseline
+### Earlier benchmark baseline
 
 The earlier comparison uses 10,000 objects and the median of three alternating runs on Windows x86-64, CPython 3.15.2, and Zig 0.16.0 with `-O2`. The baseline uses the native sources from `065aea8`. The revised build uses the same interpreter and compiler.
 
