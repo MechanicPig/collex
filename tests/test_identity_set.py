@@ -21,7 +21,9 @@ def test_identity_set_keeps_equal_unhashable_objects_separate() -> None:
     assert type(iter(values)).__name__ == 'idset_iterator'
     assert IdentitySet([first]) != IdentitySet([second])
     assert values == IdentitySet([second, first])
-    assert repr(values) == 'IdentitySet({[1], [1]})'
+    rebuilt = eval(repr(values), {'__builtins__': {}, 'IdentitySet': IdentitySet})
+    assert type(rebuilt) is IdentitySet
+    assert list(rebuilt) == [[1], [1]]
 
 
 def test_identity_set_does_not_call_hash_or_equality() -> None:
@@ -65,7 +67,7 @@ def test_identity_set_mutations_and_iterator_invalidation() -> None:
     popped = values.pop()
     assert id(popped) in expected
     assert set(map(id, values)) == expected - {id(popped)}
-    values.clear()
+    assert values.clear() is None
     with pytest.raises(KeyError):
         values.pop()
 
@@ -161,7 +163,7 @@ def test_identity_set_declines_reflected_operators(
 def test_identity_set_copy_and_pickle_support_self_membership() -> None:
     members: IdentitySet[object] = IdentitySet()
     members.add(members)
-    assert repr(members) == 'IdentitySet({IdentitySet(...)})'
+    assert repr(members) == 'IdentitySet([IdentitySet(...)])'
     copied = copy(members)
     assert next(iter(copied)) is members
     restored = loads(dumps(members))

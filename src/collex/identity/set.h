@@ -10,7 +10,7 @@ enum idset_operation {
 };
 
 PyObject *idset_iterable_binary(PyObject *, PyObject *, enum idset_operation);
-PyObject *idset_compare(PyObject *, PyObject *, int);
+PyObject *idset_richcompare(PyObject *, PyObject *, int);
 PyObject *idset_isdisjoint(PyObject *, PyObject *);
 int idset_ready(PyObject *, PyObject *);
 
