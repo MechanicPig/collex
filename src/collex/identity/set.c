@@ -109,11 +109,12 @@ idset_rebuild_table(IdentitySetObject *self, size_t minimum)
     }
 
     PyObject **old = self->table;
-    for (Py_ssize_t i = 0; i <= self->mask; ++i) {
-        if (idset_key_is_active(old[i])) {
-            PyObject **slot = idset_find_slot(fresh, capacity - 1, old[i], Py_HashPointer(old[i]), 1);
-            *slot = old[i];
-        }
+    Py_ssize_t pos = 0;
+    PyObject **entry;
+    while ((entry = idset_next(self, &pos)) != NULL) {
+        PyObject *key = *entry;
+        PyObject **slot = idset_find_slot(fresh, capacity - 1, key, Py_HashPointer(key), 1);
+        *slot = key;
     }
     if (old != self->smalltable) {
         PyMem_Free(old);
@@ -244,6 +245,7 @@ idset_table_merge(IdentitySetObject *dest, IdentitySetObject *source)
         }
     }
     if (dest->fill == 0 && dest->mask == source->mask && source->fill == source->used) {
+        /* Both layouts agree and there are no deleted slots to skip. */
         for (Py_ssize_t i = 0; i <= source->mask; ++i) {
             PyObject *entry = source->table[i];
             if (entry != NULL) {
@@ -566,10 +568,10 @@ idset_update_from(IdentitySetObject *self, PyObject *source)
             }
         }
         IdentityDictKeysObject *keys = mapping->ma_keys;
-        IdentityDictEntry *entries = iddict_entries(keys);
-        for (Py_ssize_t i = 0; i < keys->dk_nentries; ++i) {
-            PyObject *key = entries[i].me_key;
-            if (key != NULL && idset_table_add(self, key) < 0) {
+        Py_ssize_t pos = 0;
+        const IdentityDictEntry *entry;
+        while ((entry = iddict_next(keys, &pos)) != NULL) {
+            if (idset_table_add(self, entry->me_key) < 0) {
                 return -1;
             }
         }
@@ -621,12 +623,10 @@ idset_add_matching_view(IdentitySetObject *result, PyObject *source,
         }
         int other_is_set = idset_check(other);
         IdentityDictObject *mapping = other_is_set ? NULL : iddict_keys_mapping(other);
-        IdentityDictEntry *entries = iddict_entries(keys);
-        for (Py_ssize_t i = 0; i < keys->dk_nentries; ++i) {
-            PyObject *key = entries[i].me_key;
-            if (key == NULL) {
-                continue;
-            }
+        Py_ssize_t pos = 0;
+        const IdentityDictEntry *entry;
+        while ((entry = iddict_next(keys, &pos)) != NULL) {
+            PyObject *key = entry->me_key;
             int found = other_is_set ? idset_table_contains(other, key) :
                                        iddict_contains_key(mapping, key);
             if (found == include_matches && idset_table_add(result, key) < 0) {
@@ -767,12 +767,10 @@ idset_discard_from_iterable(IdentitySetObject *self, PyObject *other)
         }
         else {
             IdentityDictKeysObject *keys = idset_view_keys(other);
-            IdentityDictEntry *entries = iddict_entries(keys);
-            for (Py_ssize_t i = 0; i < keys->dk_nentries; ++i) {
-                PyObject *key = entries[i].me_key;
-                if (key != NULL) {
-                    idset_table_discard(self, key);
-                }
+            Py_ssize_t pos = 0;
+            const IdentityDictEntry *entry;
+            while ((entry = iddict_next(keys, &pos)) != NULL) {
+                idset_table_discard(self, entry->me_key);
             }
         }
     }
@@ -837,15 +835,14 @@ idset_identity_all(PyObject *source, PyObject *other, int expected)
         if (keys == NULL) {
             return 1;
         }
-        IdentityDictEntry *entries = iddict_entries(keys);
-        for (Py_ssize_t i = 0; i < keys->dk_nentries; ++i) {
-            PyObject *key = entries[i].me_key;
-            if (key != NULL) {
-                int found = other_is_set ? idset_table_contains(other, key) :
-                                           iddict_contains_key(mapping, key);
-                if (found != expected) {
-                    return 0;
-                }
+        Py_ssize_t pos = 0;
+        const IdentityDictEntry *entry;
+        while ((entry = iddict_next(keys, &pos)) != NULL) {
+            PyObject *key = entry->me_key;
+            int found = other_is_set ? idset_table_contains(other, key) :
+                                       iddict_contains_key(mapping, key);
+            if (found != expected) {
+                return 0;
             }
         }
     }
@@ -939,10 +936,10 @@ idset_toggle_identity(IdentitySetObject *self, PyObject *other)
     }
     else {
         IdentityDictKeysObject *keys = idset_view_keys(other);
-        IdentityDictEntry *entries = iddict_entries(keys);
-        for (Py_ssize_t i = 0; i < keys->dk_nentries; ++i) {
-            PyObject *key = entries[i].me_key;
-            if (key != NULL && idset_toggle_key(self, key) < 0) {
+        Py_ssize_t pos = 0;
+        const IdentityDictEntry *entry;
+        while ((entry = iddict_next(keys, &pos)) != NULL) {
+            if (idset_toggle_key(self, entry->me_key) < 0) {
                 return -1;
             }
         }

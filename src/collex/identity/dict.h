@@ -35,6 +35,20 @@ iddict_entries(IdentityDictKeysObject *keys)
     return (IdentityDictEntry *)(keys->dk_indices + iddict_index_bytes(keys));
 }
 
+/* Return a borrowed live entry. The keys table must stay valid during the scan. */
+static inline const IdentityDictEntry *
+iddict_next(IdentityDictKeysObject *keys, Py_ssize_t *pos)
+{
+    const IdentityDictEntry *entries = iddict_entries(keys);
+    while (*pos < keys->dk_nentries) {
+        const IdentityDictEntry *entry = &entries[(*pos)++];
+        if (entry->me_key != NULL) {
+            return entry;
+        }
+    }
+    return NULL;
+}
+
 IdentityDictObject *iddict_copy_exact(IdentityDictObject *);
 int iddict_contains_key(IdentityDictObject *, PyObject *);
 PyObject *iddict_value_ref(IdentityDictObject *, PyObject *);
