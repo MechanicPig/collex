@@ -660,7 +660,7 @@ idset_symmetric_difference_views(PyObject *left, PyObject *right)
 }
 
 static IdentitySetObject *
-idset_intersection_one(PyObject *container, PyObject *iterable)
+idset_intersection(PyObject *container, PyObject *iterable)
 {
     if (idset_identity_operand(iterable)) {
         if (idset_identity_size(container) == 0 || idset_identity_size(iterable) == 0) {
@@ -712,7 +712,7 @@ idset_intersection_one(PyObject *container, PyObject *iterable)
 }
 
 static IdentitySetObject *
-idset_intersect_all(IdentitySetObject *self, PyObject *args)
+idset_intersection_multi_impl(IdentitySetObject *self, PyObject *args)
 {
     Py_ssize_t n = PyTuple_GET_SIZE(args);
     if (n == 0) {
@@ -720,8 +720,8 @@ idset_intersect_all(IdentitySetObject *self, PyObject *args)
     }
     IdentitySetObject *result = (IdentitySetObject *)Py_NewRef(self);
     for (Py_ssize_t i = 0; i < n; ++i) {
-        IdentitySetObject *next = idset_intersection_one((PyObject *)result,
-                                                       PyTuple_GET_ITEM(args, i));
+        IdentitySetObject *next =
+            idset_intersection((PyObject *)result, PyTuple_GET_ITEM(args, i));
         Py_DECREF(result);
         result = next;
         if (result == NULL) {
@@ -967,7 +967,7 @@ idset_issubset(IdentitySetObject *self, PyObject *other)
     if (idset_identity_operand(other)) {
         return idset_compare((PyObject *)self, other, Py_LE);
     }
-    IdentitySetObject *matches = idset_intersection_one((PyObject *)self, other);
+    IdentitySetObject *matches = idset_intersection((PyObject *)self, other);
     if (matches == NULL) {
         return NULL;
     }
@@ -1045,7 +1045,7 @@ idset_binary(PyObject *left, PyObject *right, enum idset_operation operation, in
                 result = idset_symmetric_difference_update(self, right);
                 break;
             case IDSET_OP_INTERSECTION:
-                result = idset_finish_update(self, idset_intersection_one(left, right));
+                result = idset_finish_update(self, idset_intersection(left, right));
                 break;
         }
         if (result == NULL) {
@@ -1062,9 +1062,9 @@ idset_iterable_binary(PyObject *left, PyObject *right, enum idset_operation oper
 {
     if (operation == IDSET_OP_INTERSECTION) {
         if (!idset_identity_operand(left)) {
-            return (PyObject *)idset_intersection_one(right, left);
+            return (PyObject *)idset_intersection(right, left);
         }
-        return (PyObject *)idset_intersection_one(left, right);
+        return (PyObject *)idset_intersection(left, right);
     }
     if (operation == IDSET_OP_SYMMETRIC_DIFFERENCE) {
         int left_is_view = iddict_keys_check(left);
@@ -1428,15 +1428,15 @@ idset_union(IdentitySetObject *self, PyObject *args)
 }
 
 static PyObject *
-idset_intersection(IdentitySetObject *self, PyObject *args)
+idset_intersection_multi(IdentitySetObject *self, PyObject *args)
 {
-    return (PyObject *)idset_intersect_all(self, args);
+    return (PyObject *)idset_intersection_multi_impl(self, args);
 }
 
 static PyObject *
-idset_intersection_update(IdentitySetObject *self, PyObject *args)
+idset_intersection_update_multi(IdentitySetObject *self, PyObject *args)
 {
-    return idset_finish_update(self, idset_intersect_all(self, args));
+    return idset_finish_update(self, idset_intersection_multi_impl(self, args));
 }
 
 static PyObject *
@@ -1530,8 +1530,8 @@ static PyMethodDef idset_methods[] = {
     {"difference_update", (PyCFunction)idset_difference_update, METH_VARARGS,
      "Remove objects present in any of the given iterables."},
     {"discard", (PyCFunction)idset_discard, METH_O, "Remove an object if present."},
-    {"intersection", (PyCFunction)idset_intersection, METH_VARARGS, "Return the intersection."},
-    {"intersection_update", (PyCFunction)idset_intersection_update, METH_VARARGS,
+    {"intersection", (PyCFunction)idset_intersection_multi, METH_VARARGS, "Return the intersection."},
+    {"intersection_update", (PyCFunction)idset_intersection_update_multi, METH_VARARGS,
      "Keep objects present in all of the given iterables."},
     {"isdisjoint", (PyCFunction)idset_isdisjoint, METH_O, "Test whether the sets have no common objects."},
     {"issubset", (PyCFunction)idset_issubset, METH_O, "Test whether all objects are present in another iterable."},
