@@ -2,6 +2,41 @@
 
 Run `uv run python benchmarks/containers.py` in each build. By default the benchmark uses 100, 1,000, 10,000, and 100,000 objects, 100 calls per round, and the fastest of five rounds. Pass `--size` repeatedly to select sizes. Peak allocations are measured separately with `tracemalloc` during one call. Shallow storage is measured with `sys.getsizeof()` on populated containers and includes their owned table allocations. Shared keys, values, and allocator overhead beyond `getsizeof()` are excluded.
 
+## Symmetric difference capacity lower bound
+
+Compared `ba64161` and `0b80ab5` with the same CPython 3.15.2 interpreter, GCC 15.2.0, `CFLAGS="-O2 -Werror"`, and one pinned logical CPU on the WSL2 host. Both builds ran the standard suite at 100, 1,000, 10,000, and 100,000 keys with 30 calls per round and five rounds. Two paired runs alternated which revision ran first. Timings are the median of the two fastest-round results. Peak and retained storage measurements use the maximum of the two runs.
+
+Native symmetric difference reserves from the absolute difference in live input counts, since each common key removes one result candidate from both operands. Equal-sized inputs have a zero lower bound and use the existing growth path. Measurements are baseline → revised.
+
+| N keys | Workload | ns/call | Peak bytes | Retained bytes |
+| ---: | --- | ---: | ---: | ---: |
+| 100 | 8 vs N operator | 1,412 → 981 | 5,264 → 2,192 | 4,240 → 2,192 |
+| 100 | 8 vs N method | 1,374 → 992 | 5,264 → 2,192 | 4,240 → 2,192 |
+| 100 | Set / view, full overlap | 1,142 → 1,026 | 144 → 144 | 144 → 144 |
+| 100 | View / view, full overlap | 1,112 → 1,102 | 144 → 144 | 144 → 144 |
+| 100 | Set / view, disjoint | 2,625 → 2,445 | 5,264 → 5,264 | 4,240 → 4,240 |
+| 100 | View / view, disjoint | 2,553 → 2,525 | 5,264 → 5,264 | 4,240 → 4,240 |
+| 1,000 | 8 vs N operator | 10,785 → 9,120 | 20,624 → 16,528 | 16,528 → 16,528 |
+| 1,000 | 8 vs N method | 10,806 → 8,970 | 20,624 → 16,528 | 16,528 → 16,528 |
+| 1,000 | Set / view, full overlap | 9,140 → 8,830 | 144 → 144 | 144 → 144 |
+| 1,000 | View / view, full overlap | 10,626 → 10,504 | 144 → 144 | 144 → 144 |
+| 1,000 | Set / view, disjoint | 45,118 → 31,922 | 82,064 → 82,064 | 65,680 → 65,680 |
+| 1,000 | View / view, disjoint | 35,590 → 30,180 | 82,064 → 82,064 | 65,680 → 65,680 |
+| 10,000 | 8 vs N operator | 143,950 → 104,544 | 327,824 → 262,288 | 262,288 → 262,288 |
+| 10,000 | 8 vs N method | 139,187 → 105,081 | 327,824 → 262,288 | 262,288 → 262,288 |
+| 10,000 | Set / view, full overlap | 105,748 → 104,279 | 144 → 144 | 144 → 144 |
+| 10,000 | View / view, full overlap | 108,465 → 108,491 | 144 → 144 | 144 → 144 |
+| 10,000 | Set / view, disjoint | 512,269 → 446,928 | 1,310,864 → 1,310,864 | 1,048,720 → 1,048,720 |
+| 10,000 | View / view, disjoint | 475,088 → 476,276 | 1,310,864 → 1,310,864 | 1,048,720 → 1,048,720 |
+| 100,000 | 8 vs N operator | 1,901,479 → 1,142,366 | 3,145,872 → 2,097,296 | 2,097,296 → 2,097,296 |
+| 100,000 | 8 vs N method | 1,907,152 → 1,144,514 | 3,145,872 → 2,097,296 | 2,097,296 → 2,097,296 |
+| 100,000 | Set / view, full overlap | 1,093,482 → 1,126,704 | 144 → 144 | 144 → 144 |
+| 100,000 | View / view, full overlap | 1,088,713 → 1,090,944 | 144 → 144 | 144 → 144 |
+| 100,000 | Set / view, disjoint | 5,612,345 → 6,283,890 | 6,291,600 → 6,291,600 | 4,194,448 → 4,194,448 |
+| 100,000 | View / view, disjoint | 5,114,682 → 6,405,462 | 6,291,600 → 6,291,600 | 4,194,448 → 4,194,448 |
+
+The 8 vs N workload consumes fewer allocations while growing the result. Equal-sized, fully overlapping workloads still retain only the empty set. Equal-sized disjoint workloads retain the same allocation profile. Their timings vary across sizes and do not indicate a consistent effect from reserving by the lower bound.
+
 ## FASTCALL method calls
 
 Compared `c487c01` and `feb2621` on the same Linux x86-64 WSL2 host as the native identity benchmark below. Both builds used the same CPython 3.15.2 interpreter, GCC 15.2.0, `CFLAGS="-O2 -Werror"`, and one pinned logical CPU. Three paired runs alternated which revision ran first. Each run timed 200,000 calls per round for five rounds. The table uses the median of each revision's three fastest-round results.
