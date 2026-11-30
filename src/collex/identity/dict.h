@@ -36,6 +36,7 @@ iddict_entries(IdentityDictKeysObject *keys)
 }
 
 IdentityDictObject *iddict_copy_exact(IdentityDictObject *);
+int iddict_contains_key(IdentityDictObject *, PyObject *);
 int iddict_discard(IdentityDictObject *, PyObject *);
 
 enum iddict_view_kind { IDENTITY_KEYS, IDENTITY_ITEMS, IDENTITY_VALUES };

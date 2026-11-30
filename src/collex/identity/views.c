@@ -217,7 +217,7 @@ iddict_view_repr(IdentityView *self)
 static int
 iddict_keys_contains(IdentityView *self, PyObject *key)
 {
-    return self->dv_dict == NULL ? 0 : PySequence_Contains((PyObject *)self->dv_dict, key);
+    return iddict_contains_key(self->dv_dict, key);
 }
 
 static int

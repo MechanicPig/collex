@@ -370,10 +370,16 @@ iddict_length(PyObject *op)
     return ((IdentityDictObject *)op)->ma_used;
 }
 
+int
+iddict_contains_key(IdentityDictObject *self, PyObject *key)
+{
+    return self != NULL && iddict_lookup_entry(self, key) != NULL;
+}
+
 static int
 iddict_table_contains(PyObject *op, PyObject *key)
 {
-    return iddict_lookup_entry((IdentityDictObject *)op, key) != NULL;
+    return iddict_contains_key((IdentityDictObject *)op, key);
 }
 
 static int

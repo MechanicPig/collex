@@ -277,6 +277,22 @@ def test_empty_intersection_still_consumes_the_iterable(
         values.intersection(keys())
 
 
+def test_empty_identity_set_operations_after_deleting_all_keys() -> None:
+    keys = [object() for _ in range(512)]
+    empty = IdentitySet(keys)
+    for key in keys:
+        empty.remove(key)
+
+    occupied = IdentitySet(keys)
+    view = IdentityDict.fromkeys(keys).keys()
+    assert empty <= occupied and empty <= view
+    assert empty.isdisjoint(view) and view.isdisjoint(empty)
+    assert not (empty & occupied) and not (occupied & empty)
+    assert not (empty & view) and not (view & empty)
+    assert not (empty & set(keys))
+    assert not (empty - view)
+
+
 def test_set_iterator_pickling_preserves_the_remaining_members() -> None:
     values = IdentitySet([1, 2, 3])
     iterator = iter(values)
@@ -351,12 +367,48 @@ def test_identity_set_and_keys_view_share_native_operations() -> None:
     assert not small.isdisjoint(view) and not view.isdisjoint(small)
     assert missing.isdisjoint(view) and view.isdisjoint(missing)
     assert small.symmetric_difference(view) == small ^ view == IdentitySet(keys[1:2] + keys[3:])
+    assert view ^ small == small ^ view
+
+    constructed = IdentitySet(view)
+    updated = missing.copy()
+    updated.update(view)
+    assert constructed == view
+    assert updated == IdentitySet(keys)
 
     existing = small.copy()
     small.difference_update(view)
     assert small == missing
     existing.symmetric_difference_update(view)
     assert existing == IdentitySet(keys[1:2] + keys[3:])
+
+
+def test_keys_view_native_scan_ignores_reentrant_mapping_contains() -> None:
+    calls: list[int] = []
+
+    class ReentrantDict(IdentityDict[object, None]):
+        def __contains__(self, key: object, /) -> bool:
+            calls.append(len(self.keys()))
+            return False
+
+    key = object()
+    mapping = ReentrantDict.fromkeys([key, *(object() for _ in range(64))])
+    assert key not in mapping
+    assert calls == [65]
+    calls.clear()
+
+    view = mapping.keys()
+    source_view = IdentityDict.fromkeys([key]).keys()
+    small = IdentitySet([key])
+    assert small & view == small
+    assert source_view & view == small
+    assert not (small - view)
+    assert not small.isdisjoint(view)
+    assert small < view
+    assert source_view < view
+    assert key in view
+    small.difference_update(view)
+    assert not small
+    assert calls == []
 
 
 def test_identity_set_inplace_xor_consumes_reentrant_iterable_before_toggling() -> None:
