@@ -129,6 +129,27 @@ idset_table_resize(IdentitySetObject *self, size_t minimum)
     return 0;
 }
 
+/* Reserve below the growth threshold for an unused table. */
+static int
+idset_reserve_for_used(IdentitySetObject *self, size_t used)
+{
+    if (used > SIZE_MAX / 5) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    if (used * 5 >= (size_t)self->mask * 3) {
+        return idset_table_resize(self, used * 5 / 3 + 1);
+    }
+    return 0;
+}
+
+static int
+idset_reserve_symmetric_difference(IdentitySetObject *self, size_t left, size_t right)
+{
+    /* At most the smaller operand's members can cancel. */
+    return idset_reserve_for_used(self, left >= right ? left - right : right - left);
+}
+
 static int
 idset_add_hashed(IdentitySetObject *self, PyObject *key, Py_hash_t hash)
 {
@@ -500,7 +521,9 @@ idset_combine(IdentitySetObject *left, IdentitySetObject *right,
     if (result == NULL) {
         return NULL;
     }
-    if (idset_add_matching(result, left, right, operation == IDSET_OP_INTERSECTION) < 0 ||
+    if ((operation == IDSET_OP_SYMMETRIC_DIFFERENCE &&
+         idset_reserve_symmetric_difference(result, (size_t)left->used, (size_t)right->used) < 0) ||
+        idset_add_matching(result, left, right, operation == IDSET_OP_INTERSECTION) < 0 ||
         (operation == IDSET_OP_SYMMETRIC_DIFFERENCE && idset_add_matching(result, right, left, 0) < 0)) {
         Py_CLEAR(result);
     }
@@ -553,18 +576,9 @@ idset_update_internal(IdentitySetObject *self, PyObject *iterable)
         if (mapping == NULL || mapping->ma_used == 0) {
             return 0;
         }
-        if (self->fill == 0) {
-            /* The final size is known for an empty table. Reserve below the
-               usual growth threshold using the live count, not entry slots. */
-            size_t used = (size_t)mapping->ma_used;
-            if (used > SIZE_MAX / 5) {
-                PyErr_NoMemory();
-                return -1;
-            }
-            if (used * 5 >= (size_t)self->mask * 3 &&
-                idset_table_resize(self, used * 5 / 3 + 1) < 0) {
-                return -1;
-            }
+        /* The live key count is the final size when the table is unused. */
+        if (self->fill == 0 && idset_reserve_for_used(self, (size_t)mapping->ma_used) < 0) {
+            return -1;
         }
         IdentityDictKeysObject *keys = mapping->ma_keys;
         Py_ssize_t pos = 0;
@@ -651,7 +665,9 @@ idset_symmetric_difference_views(PyObject *left, PyObject *right)
 {
     IdentitySetObject *result = idset_new_empty();
     if (result != NULL &&
-        (idset_add_matching_view(result, left, right, 0) < 0 ||
+        (idset_reserve_symmetric_difference(result, (size_t)idset_identity_size(left),
+                                            (size_t)idset_identity_size(right)) < 0 ||
+         idset_add_matching_view(result, left, right, 0) < 0 ||
          idset_add_matching_view(result, right, left, 0) < 0)) {
         Py_CLEAR(result);
     }

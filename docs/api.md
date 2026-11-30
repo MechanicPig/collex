@@ -16,7 +16,7 @@ An inherited `IdentityDict.copy()`, shallow copy via `copy.copy()`, or mapping u
 
 `IdentitySet` accepts any iterable and deduplicates by identity. Construction and update from identity keys views scan their stored entries directly. Its binary operators accept identity sets, identity keys views, and native sets on the right. Named operations accept arbitrary iterables. Rich comparisons support `IdentitySet` and identity keys views. Failed lookups, insertion, and removal take expected constant time. Intersections and `isdisjoint()` between identity containers scan the operand with fewer stored positions and probe the other. Returned differences between identity containers scan the left operand and allocate only the result. In-place difference can scan the cheaper side. A symmetric difference between an identity set and a keys view allocates only the result, in either operand order. In-place symmetric difference streams native identity operands and deduplicates a general iterable before updating the receiver.
 
-Symmetric difference between native identity operands scans the two storages and allocates only the returned set. It returns a fresh empty set in constant time when the operands are the same set or two keys views of the same mapping.
+Symmetric difference between native identity operands scans the two storages and allocates only the returned set. It reserves space for at least the difference between the two live element counts. It returns a fresh empty set in constant time when the operands are the same set or two keys views of the same mapping.
 
 Construction and update from a native keys view into an unused set table reserve space from the number of live keys. The scan still visits the stored entries, including positions left by deletions.
 

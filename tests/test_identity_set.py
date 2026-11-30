@@ -444,6 +444,19 @@ def test_native_symmetric_difference_returns_compact_independent_sets() -> None:
     assert {id(key) for key in a} == {id(key) for key in b} == {id(key) for key in keys}
 
 
+def test_native_symmetric_difference_reserves_for_size_difference() -> None:
+    common = [[0] for _ in range(8)]
+    distinct = [[0] for _ in range(100)]
+    keys = common + distinct
+    expected = IdentitySet(IdentityDict.fromkeys(distinct).keys())
+    for left in (IdentitySet(common), IdentityDict.fromkeys(common).keys()):
+        for right in (IdentitySet(keys), IdentityDict.fromkeys(keys).keys()):
+            for result in (left ^ right, right ^ left):
+                assert result == expected
+                assert getsizeof(result) <= getsizeof(expected)
+    assert IdentitySet(common).symmetric_difference(IdentityDict.fromkeys(keys).keys()) == expected
+
+
 def test_identity_set_reserves_for_live_keys_in_sparse_view() -> None:
     class NativeOnlyDict(IdentityDict[object, None]):
         def __len__(self) -> int:
