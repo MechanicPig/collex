@@ -2,6 +2,46 @@
 
 Run `uv run python benchmarks/containers.py` in each build. By default the benchmark uses 100, 1,000, 10,000, and 100,000 objects, 100 calls per round, and the fastest of five rounds. Pass `--size` repeatedly to select sizes. Peak allocations are measured separately with `tracemalloc` during one call. Shallow storage is measured with `sys.getsizeof()` on populated containers and includes their owned table allocations. Shared keys, values, and allocator overhead beyond `getsizeof()` are excluded.
 
+## FASTCALL method calls
+
+Compared `c487c01` and `feb2621` on the same Linux x86-64 WSL2 host as the native identity benchmark below. Both builds used the same CPython 3.15.2 interpreter, GCC 15.2.0, `CFLAGS="-O2 -Werror"`, and one pinned logical CPU. Three paired runs alternated which revision ran first. Each run timed 200,000 calls per round for five rounds. The table uses the median of each revision's three fastest-round results.
+
+The backing containers were prepared outside the timed loop. The identity sets had two and one members, and the sequence proxy wrapped a two-item list. Lookup and update workloads used populated mappings. The updates wrote existing keys from prebuilt argument data. `kw2` and `kw32` were dictionaries expanded with `**`, with two and 32 entries respectively. The timed `fromkeys()` workload built a two-key tuple and passed it to the constructor.
+
+| Operation | Before (ns/call) | FASTCALL (ns/call) | Time change |
+| --- | ---: | ---: | ---: |
+| `IdentityDict.get(key)` | 36.0 | 32.0 | -11.1% |
+| `IdentityDict.setdefault(key, default)` | 39.6 | 35.0 | -11.7% |
+| `IdentityDict.pop(missing, default)` | 40.7 | 35.3 | -13.2% |
+| `IdentityDict.fromkeys(keys)` | 116.2 | 117.5 | +1.1% |
+| `IdentityDict.update(pairs)` | 97.9 | 91.8 | -6.2% |
+| `IdentityDict.update(key=1)` | 84.9 | 31.0 | -63.4% |
+| `IdentityDict.update(**kw2)` | 122.4 | 100.6 | -17.8% |
+| `IdentityDict.update(**kw32)` | 644.7 | 471.3 | -26.9% |
+| `IdentitySet.intersection(other)` | 67.4 | 56.4 | -16.4% |
+| `IdentitySet.union(other)` | 71.2 | 59.6 | -16.2% |
+| `IdentitySet.difference(other)` | 65.4 | 55.6 | -15.0% |
+| `IdentitySet.update(other)` | 39.1 | 29.1 | -25.5% |
+| `OrderedDict.fromkeys(keys)` | 153.2 | 147.6 | -3.7% |
+| `OrderedDict.fromkeys(iterable=keys, value=1)` | 244.8 | 175.4 | -28.3% |
+| `OrderedDict.setdefault(key, default)` | 51.3 | 43.8 | -14.6% |
+| `OrderedDict.pop(missing, default)` | 55.1 | 45.4 | -17.6% |
+| `OrderedDict.pop(key=missing, default=0)` | 136.3 | 57.9 | -57.5% |
+| `OrderedDict.move_to_end(key)` | 45.3 | 36.9 | -18.6% |
+| `OrderedDict.move_to_end(key, last=False)` | 96.3 | 50.6 | -47.5% |
+| `OrderedDict.move_before(key, anchor)` | 44.9 | 31.0 | -30.8% |
+| `OrderedDict.swap(key, anchor)` | 46.6 | 41.4 | -11.1% |
+| `OrderedDict.update(pairs)` | 160.7 | 159.0 | -1.1% |
+| `OrderedDict.update(key=1)` | 113.2 | 34.4 | -69.6% |
+| `OrderedDict.update(**kw2)` | 174.5 | 110.1 | -36.9% |
+| `OrderedDict.update(**kw32)` | 1,611.7 | 572.6 | -64.5% |
+| `SequenceProxy.index(value)` | 88.9 | 91.1 | +2.5% |
+| `SequenceProxy.index(value, start, stop)` | 92.5 | 93.9 | +1.5% |
+
+Keyword-heavy dictionary calls saw the largest gains. `SequenceProxy.index(value)` ranged from 87.1 to 90.0 ns before and from 80.6 to 111.2 ns after. The runs do not establish a consistent speedup or regression for that method.
+
+The standard `benchmarks/containers.py` suite was also run twice per revision in alternating order at 100, 1,000, 10,000, and 100,000 entries, with 30 calls per round and five rounds. Populated containers' shallow storage matched at all four sizes. The traced peak of the workload that calls `OrderedDict.move_to_end()` twice fell from 45 B to 0 B at every size. Disjoint set/view symmetric difference was 18.6% slower at 10,000 keys and 22.1% faster at 100,000 keys. Those measurements do not establish a consistent FASTCALL effect on that workload.
+
 ## Native identity operations on CPython 3.15.2
 
 Compared baseline `a40f546` with `1e8d117` on Linux x86-64 under WSL2 (kernel 6.18.58.1, AMD Ryzen 7 8840HX). Both extensions used GCC 15.2.0 with `CFLAGS="-O2 -Werror"` and ran under the same CPython 3.15.2 release interpreter, pinned to the same logical CPU.
