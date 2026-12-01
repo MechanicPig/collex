@@ -24,6 +24,7 @@ def workloads(size: int) -> tuple[dict[str, Callable[[], object]], dict[str, int
     native_set = set(keys)
     native_small = set(keys[:8])
     views = mapping.keys()
+    same_owner = mapping.keys()
     disjoint_keys = [object() for _ in keys]
     peers = {
         'full': IdentityDict.fromkeys(keys).keys(),
@@ -79,16 +80,21 @@ def workloads(size: int) -> tuple[dict[str, Callable[[], object]], dict[str, int
         'identity.intersection_small_left': lambda: small & large,
         'set.intersection': lambda: native_set & native_small,
         'identity.intersection_keys': lambda: small & views,
+        'identity.intersection_method': lambda: small.intersection(views),
         'identity.compare_keys': lambda: small <= views,
         'identity.disjoint_keys': lambda: views.isdisjoint(absent),
         'identity.difference_keys': lambda: small.difference(views),
+        'identity.difference_sets': lambda: small - large,
         'identity.symmetric_difference': lambda: small ^ views,
         'identity.symmetric_difference_method': lambda: small.symmetric_difference(views),
+        'identity.xor_same_mapping': lambda: views ^ same_owner,
+        'identity.xor_sets': lambda: small ^ large,
         'identity.construct_from_view': lambda: IdentitySet(views),
         'identity.update_empty_from_view': update_from_view,
         'identity.update_overlapping_view': update_overlapping_view,
         'identity.construct_from_sparse_view': lambda: IdentitySet(sparse_view),
         'proxy.iterate': lambda: list(proxy),
+        'proxy.index': lambda: proxy.index(keys[0]),
     }
     for name, peer in peers.items():
         operations[f'identity.xor_set_view_{name}'] = lambda peer=peer: large ^ peer

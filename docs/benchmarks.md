@@ -2,6 +2,30 @@
 
 Run `uv run python benchmarks/containers.py` in each build. By default the benchmark uses 100, 1,000, 10,000, and 100,000 objects, 100 calls per round, and the fastest of five rounds. Pass `--size` repeatedly to select sizes. Peak allocations are measured separately with `tracemalloc` during one call. Shallow storage is measured with `sys.getsizeof()` on populated containers and includes their owned table allocations. Shared keys, values, and allocator overhead beyond `getsizeof()` are excluded.
 
+## Identity set operation refactor
+
+Compared `b5a21e6` and `5c0c65e` with the same CPython 3.15.2 interpreter, GCC 15.2.0, `CFLAGS="-O2 -Werror"`, and one pinned logical CPU on Linux x86-64 under WSL2. Three paired runs alternated build order and used the same benchmark script at 100, 1,000, 10,000, and 100,000 keys, 30 calls per round and five rounds. Each cell gives the median of the three fastest-round results for each build, in nanoseconds per call.
+
+| Workload | 100 keys, before → after | 10,000 keys, before → after | 100,000 keys, before → after |
+| --- | ---: | ---: | ---: |
+| Set / set intersection, small left | 131 → 131 | 133 → 134 | 135 → 135 |
+| 8 vs N keys-view intersection | 171 → 176 | 176 → 174 | 174 → 175 |
+| 8 vs N keys-view intersection method | 170 → 176 | 173 → 178 | 175 → 175 |
+| 8 vs N keys-view difference | 94 → 96 | 100 → 98 | 95 → 95 |
+| 8 vs N keys-view disjointness | 88 → 87 | 91 → 89 | 89 → 87 |
+| 8 vs N keys-view XOR | 965 → 986 | 99,453 → 99,511 | 1,083,582 → 990,560 |
+| Keys-view XOR, same backing dict | 40 → 41 | 42 → 42 | 42 → 41 |
+| Set / set XOR | 1,033 → 1,051 | 93,969 → 93,398 | 970,441 → 915,353 |
+| Set / view XOR, full overlap | 1,021 → 1,032 | 92,813 → 94,902 | 1,045,778 → 956,673 |
+| Set / view XOR, one survivor | 1,054 → 1,064 | 93,481 → 94,526 | 1,031,123 → 965,943 |
+| Set / view XOR, half overlap | 2,048 → 2,100 | 178,976 → 188,536 | 2,317,877 → 2,154,694 |
+| Set / view XOR, disjoint | 2,464 → 2,524 | 475,128 → 467,003 | 5,284,253 → 4,847,663 |
+| View / view XOR, disjoint | 2,542 → 2,637 | 473,751 → 468,373 | 4,944,925 → 4,995,022 |
+| OrderedDict move to end and back | 95 → 95 | 96 → 99 | 97 → 97 |
+| SequenceProxy index method | 84 → 96 | 82 → 84 | 82 → 83 |
+
+Peak allocation and shallow result storage matched for the identity operations at all four sizes. Native intersection, difference, and disjointness stayed within a few nanoseconds on the mixed workloads. Larger XOR timing varied between runs. The 100-key `SequenceProxy.index` samples also varied (79–86 ns before and 81–104 ns after), with the other three sizes differing by 1–2 ns in the median.
+
 ## Symmetric difference capacity lower bound
 
 Compared `ba64161` and `0b80ab5` with the same CPython 3.15.2 interpreter, GCC 15.2.0, `CFLAGS="-O2 -Werror"`, and one pinned logical CPU on the WSL2 host. Both builds ran the standard suite at 100, 1,000, 10,000, and 100,000 keys with 30 calls per round and five rounds. Two paired runs alternated which revision ran first. Timings are the median of the two fastest-round results. Peak and retained storage measurements use the maximum of the two runs.
