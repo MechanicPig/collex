@@ -1,10 +1,10 @@
 import gc
 import pickle
 import weakref
-from collections.abc import Iterator, Mapping, Reversible, Sequence, Set
+from collections.abc import Iterator, Reversible, Sequence, Set
 from copy import copy, deepcopy
 from ctypes import c_ssize_t, py_object, pythonapi
-from operator import iadd, imul, length_hint
+from operator import iadd, iand, imul, ior, isub, ixor, length_hint
 from types import MappingProxyType
 from typing import cast
 
@@ -848,10 +848,20 @@ def test_set_proxy_supports_set_operations_in_both_directions() -> None:
     assert proxy.isdisjoint(SetProxy({4}))
     assert not hasattr(proxy, 'add')
 
-    alias = proxy
-    proxy |= {4}
-    assert proxy == {1, 2, 3, 4}
-    assert alias == source == {1, 2, 3}
+
+def test_set_proxy_rejects_inplace_set_operations() -> None:
+    source = {1, 2}
+    proxy = SetProxy(source)
+    other = {2, 3}
+    with pytest.raises(TypeError, match=r"use '\|' instead"):
+        ior(proxy, other)
+    with pytest.raises(TypeError, match="use '&' instead"):
+        iand(proxy, other)
+    with pytest.raises(TypeError, match="use '-' instead"):
+        isub(proxy, other)
+    with pytest.raises(TypeError, match=r"use '\^' instead"):
+        ixor(proxy, other)
+    assert source == {1, 2}
 
 
 def test_set_proxy_preserves_backing_operator_results() -> None:
@@ -924,9 +934,13 @@ def test_identity_dict_releases_cycles() -> None:
 def test_mapping_proxy_is_stdlib_type() -> None:
     assert MappingProxy is MappingProxyType
     backing = {'a': 1}
-    proxy: Mapping[str, int] = MappingProxy(backing)
+    proxy = MappingProxy(backing)
     backing['a'] = 2
     assert proxy['a'] == 2
+    assert proxy | {'b': 3} == {'b': 3} | proxy == {'a': 2, 'b': 3}
+    with pytest.raises(TypeError, match=r"use '\|' instead"):
+        ior(proxy, {'b': 3})
+    assert backing == {'a': 2}
 
 
 def test_keyed_ordered_dict_extracts_keys_for_relative_insertions() -> None:

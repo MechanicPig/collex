@@ -26,4 +26,14 @@ Construction and update from a native keys view into an unused set table reserve
 
 ## Proxies
 
-`SequenceProxy`, `SetProxy`, and `MappingProxy` provide live read-only interfaces over their sources and delegate iteration to the backing object. `SequenceProxy` delegates indexing and search methods and uses object identity for equality. It unwraps proxy operands and forwards `+` and `*` in either direction, returning the backing operation's result. It raises `TypeError` for `+=` and `*=` when used as the left operand. `SetProxy` delegates comparisons and unwraps proxy operands before forwarding set operations and `isdisjoint()`. `MappingProxy` is the standard library's `types.MappingProxyType`. The wrappers share references to the source and its contents. They provide no security isolation. A delegated operation or iterator can expose objects held by the backing container.
+`SequenceProxy`, `SetProxy`, and `MappingProxy` provide live read-only interfaces over their sources and delegate iteration to the backing object.
+
+| Proxy | Forwarded binary operators | Rejected augmented assignments with the proxy on the left |
+| --- | --- | --- |
+| `SequenceProxy` | `+`, `*` | `+=`, `*=` |
+| `SetProxy` | `\|`, `&`, `-`, `^` | `\|=`, `&=`, `-=`, `^=` |
+| `MappingProxy` | `\|` | `\|=` |
+
+Binary operators unwrap proxy operands of the corresponding type in either direction and return the backing operation's result. The rejected assignments raise `TypeError`. `SequenceProxy` also delegates indexing and search methods and uses object identity for equality. `SetProxy` delegates comparisons and unwraps the other operand for `isdisjoint()`. `MappingProxy` is the standard library's `types.MappingProxyType`.
+
+The wrappers share references to the source and its contents. They provide no security isolation. A delegated operation or iterator can expose objects held by the backing container.

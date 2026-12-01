@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Forward sequence concatenation (`+`) and repetition (`*`) through `SequenceProxy`, including reflected operations. Reject `+=` and `*=` on the proxy.
+- Raise `TypeError` for `|=`, `&=`, `-=`, and `^=` with a `SetProxy` on the left.
 
 ## 0.1.1 - 2026-12-01
 

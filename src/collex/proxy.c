@@ -239,8 +239,7 @@ setproxy_isdisjoint(PyObject *self, PyObject *other)
     return PyObject_CallMethod(proxy->wrapped, "isdisjoint", "(O)", setproxy_unwrap(other));
 }
 
-/* Like mappingproxy's union, dispatch the operation on the wrapped objects.
-   In-place slots are deliberately absent. */
+/* Like mappingproxy's union, dispatch the operation on the wrapped objects. */
 static PyObject *
 setproxy_or(PyObject *left, PyObject *right)
 {
@@ -263,6 +262,34 @@ static PyObject *
 setproxy_xor(PyObject *left, PyObject *right)
 {
     return PyNumber_Xor(setproxy_unwrap(left), setproxy_unwrap(right));
+}
+
+static PyObject *
+setproxy_ior(PyObject *self, PyObject *Py_UNUSED(other))
+{
+    return PyErr_Format(PyExc_TypeError,
+        "'|=' is not supported by %s; use '|' instead", Py_TYPE(self)->tp_name);
+}
+
+static PyObject *
+setproxy_iand(PyObject *self, PyObject *Py_UNUSED(other))
+{
+    return PyErr_Format(PyExc_TypeError,
+        "'&=' is not supported by %s; use '&' instead", Py_TYPE(self)->tp_name);
+}
+
+static PyObject *
+setproxy_isub(PyObject *self, PyObject *Py_UNUSED(other))
+{
+    return PyErr_Format(PyExc_TypeError,
+        "'-=' is not supported by %s; use '-' instead", Py_TYPE(self)->tp_name);
+}
+
+static PyObject *
+setproxy_ixor(PyObject *self, PyObject *Py_UNUSED(other))
+{
+    return PyErr_Format(PyExc_TypeError,
+        "'^=' is not supported by %s; use '^' instead", Py_TYPE(self)->tp_name);
 }
 
 static PyObject *
@@ -313,6 +340,10 @@ static PyNumberMethods setproxy_as_number = {
     .nb_and = setproxy_and,
     .nb_xor = setproxy_xor,
     .nb_or = setproxy_or,
+    .nb_inplace_subtract = setproxy_isub,
+    .nb_inplace_and = setproxy_iand,
+    .nb_inplace_xor = setproxy_ixor,
+    .nb_inplace_or = setproxy_ior,
 };
 
 static PyTypeObject SequenceProxyType = {
