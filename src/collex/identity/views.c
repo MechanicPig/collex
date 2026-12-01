@@ -220,8 +220,9 @@ iddictkeys_contains(IdentityDictView *self, PyObject *key)
     return iddict_contains_key(self->dv_dict, key);
 }
 
+/* Look up the key by identity and hold the value across Python equality. */
 static int
-iddict_table_contains_item(IdentityDictObject *mapping, PyObject *item)
+iddictitems_match(IdentityDictObject *mapping, PyObject *item)
 {
     if (!PyTuple_Check(item) || PyTuple_GET_SIZE(item) != 2) {
         return 0;
@@ -239,11 +240,11 @@ iddict_table_contains_item(IdentityDictObject *mapping, PyObject *item)
 static int
 iddictitems_contains(IdentityDictView *self, PyObject *item)
 {
-    return iddict_table_contains_item(self->dv_dict, item);
+    return iddictitems_match(self->dv_dict, item);
 }
 
 static int
-iddict_is_set_view(PyObject *op)
+iddictview_is_set(PyObject *op)
 {
     return Py_IS_TYPE(op, &IdentityKeysType) || Py_IS_TYPE(op, &IdentityItemsType);
 }
@@ -261,7 +262,7 @@ iddictkeys_mapping(PyObject *op)
 }
 
 static int
-iddict_contains_all(PyObject *container, PyObject *iterable, int expected)
+iddictitems_all_match(PyObject *container, PyObject *iterable, int expected)
 {
     PyObject *it = PyObject_GetIter(iterable);
     if (it == NULL) {
@@ -282,8 +283,11 @@ iddict_contains_all(PyObject *container, PyObject *iterable, int expected)
 }
 
 static PyObject *
-iddict_compare_members(PyObject *left, PyObject *right, int op)
+iddictitems_richcompare(PyObject *left, PyObject *right, int op)
 {
+    if (!Py_IS_TYPE(right, &IdentityItemsType)) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
     Py_ssize_t a = PyObject_Size(left), b = PyObject_Size(right);
     if (a < 0 || b < 0) {
         return NULL;
@@ -292,18 +296,18 @@ iddict_compare_members(PyObject *left, PyObject *right, int op)
     switch (op) {
         case Py_EQ:
         case Py_NE:
-            result = a == b ? iddict_contains_all(right, left, 1) : 0;
+            result = a == b ? iddictitems_all_match(right, left, 1) : 0;
             if (result >= 0 && op == Py_NE) {
                 result = !result;
             }
             break;
         case Py_LT:
         case Py_LE:
-            result = (op == Py_LT ? a < b : a <= b) ? iddict_contains_all(right, left, 1) : 0;
+            result = (op == Py_LT ? a < b : a <= b) ? iddictitems_all_match(right, left, 1) : 0;
             break;
         case Py_GT:
         case Py_GE:
-            result = (op == Py_GT ? a > b : a >= b) ? iddict_contains_all(left, right, 1) : 0;
+            result = (op == Py_GT ? a > b : a >= b) ? iddictitems_all_match(left, right, 1) : 0;
             break;
         default:
             Py_RETURN_NOTIMPLEMENTED;
@@ -312,26 +316,14 @@ iddict_compare_members(PyObject *left, PyObject *right, int op)
 }
 
 static PyObject *
-iddictitems_richcompare(PyObject *left, PyObject *right, int op)
+iddictitems_isdisjoint(PyObject *self, PyObject *other)
 {
-    if (!Py_IS_TYPE(right, &IdentityItemsType)) {
-        Py_RETURN_NOTIMPLEMENTED;
-    }
-    return iddict_compare_members(left, right, op);
-}
-
-static PyObject *
-iddictview_isdisjoint(PyObject *self, PyObject *other)
-{
-    if (iddictkeys_check(self)) {
-        return idsetlike_isdisjoint(self, other);
-    }
-    int result = iddict_contains_all(self, other, 0);
+    int result = iddictitems_all_match(self, other, 0);
     return result < 0 ? NULL : PyBool_FromLong(result);
 }
 
 static PyObject *
-iddictview_select(PyObject *view, PyObject *iterable, int expected)
+iddictitems_select(PyObject *view, PyObject *iterable, int expected)
 {
     PyObject *it = PyObject_GetIter(iterable);
     if (it == NULL) {
@@ -362,10 +354,10 @@ iddictview_select(PyObject *view, PyObject *iterable, int expected)
 static PyObject *
 iddictitems_and(PyObject *left, PyObject *right)
 {
-    if (iddict_is_set_view(left)) {
-        return iddictview_select(left, right, 1);
+    if (iddictview_is_set(left)) {
+        return iddictitems_select(left, right, 1);
     }
-    return iddictview_select(right, left, 1);
+    return iddictitems_select(right, left, 1);
 }
 
 static PyObject *
@@ -383,9 +375,8 @@ iddictitems_or(PyObject *left, PyObject *right)
     return result;
 }
 
-/* Cancel matches in an identity table before hashing the survivors. */
 static int
-iddictview_cancel(IdentityDictObject *snapshot, enum iddictview_kind kind,
+iddictitems_cancel(IdentityDictObject *snapshot, enum iddictview_kind kind,
                    PyObject *other, IdentityDictObject *cancelled,
                    PyObject *result, int symmetric)
 {
@@ -398,7 +389,7 @@ iddictview_cancel(IdentityDictObject *snapshot, enum iddictview_kind kind,
     PyObject *item;
     int status;
     while ((status = PyIter_NextItem(it, &item)) > 0) {
-        status = items ? iddict_table_contains_item(snapshot, item) :
+        status = items ? iddictitems_match(snapshot, item) :
                          iddict_contains_key(snapshot, item);
         if (status == 1) {
             PyObject *key = items ? PyTuple_GET_ITEM(item, 0) : item;
@@ -417,7 +408,7 @@ iddictview_cancel(IdentityDictObject *snapshot, enum iddictview_kind kind,
 }
 
 static int
-iddictview_add_survivors(IdentityDictObject *snapshot, enum iddictview_kind kind,
+iddictitems_add_survivors(IdentityDictObject *snapshot, enum iddictview_kind kind,
                          IdentityDictObject *cancelled, PyObject *result)
 {
     IdentityDictKeysObject *keys = snapshot->ma_keys;
@@ -444,8 +435,13 @@ iddictview_add_survivors(IdentityDictObject *snapshot, enum iddictview_kind kind
     return 0;
 }
 
+/* ItemsView subtraction and xor also handle a keys view in reflected calls.
+   Snapshot the view before the other iterable or an equality callback can
+   change it. Cancel by key identity and, for items, value equality. Only
+   survivors need to be hashable as members of the resulting Python set.
+   Iteration, value equality, and survivor hashing can all call Python. */
 static PyObject *
-iddictview_subtract(IdentityDictView *view, PyObject *other, int symmetric)
+iddictitems_subtract(IdentityDictView *view, PyObject *other, int symmetric)
 {
     IdentityDictObject *snapshot = iddict_copy_exact(view->dv_dict);
     if (snapshot == NULL) {
@@ -460,8 +456,8 @@ iddictview_subtract(IdentityDictView *view, PyObject *other, int symmetric)
     enum iddictview_kind kind = iddictview_kind(view);
     PyObject *result = PySet_New(NULL);
     if (result != NULL) {
-        if (iddictview_cancel(snapshot, kind, other, cancelled, result, symmetric) < 0 ||
-            iddictview_add_survivors(snapshot, kind, cancelled, result) < 0) {
+        if (iddictitems_cancel(snapshot, kind, other, cancelled, result, symmetric) < 0 ||
+            iddictitems_add_survivors(snapshot, kind, cancelled, result) < 0) {
             Py_CLEAR(result);
         }
     }
@@ -473,19 +469,19 @@ iddictview_subtract(IdentityDictView *view, PyObject *other, int symmetric)
 static PyObject *
 iddictitems_sub(PyObject *left, PyObject *right)
 {
-    if (iddict_is_set_view(left)) {
-        return iddictview_subtract((IdentityDictView *)left, right, 0);
+    if (iddictview_is_set(left)) {
+        return iddictitems_subtract((IdentityDictView *)left, right, 0);
     }
-    return iddictview_select(right, left, 0);
+    return iddictitems_select(right, left, 0);
 }
 
 static PyObject *
 iddictitems_xor(PyObject *left, PyObject *right)
 {
-    if (iddict_is_set_view(left)) {
-        return iddictview_subtract((IdentityDictView *)left, right, 1);
+    if (iddictview_is_set(left)) {
+        return iddictitems_subtract((IdentityDictView *)left, right, 1);
     }
-    return iddictview_subtract((IdentityDictView *)right, left, 1);
+    return iddictitems_subtract((IdentityDictView *)right, left, 1);
 }
 
 static PyNumberMethods iddictitems_as_number = {
@@ -498,25 +494,25 @@ static PyNumberMethods iddictitems_as_number = {
 static PyObject *
 iddictkeys_and(PyObject *left, PyObject *right)
 {
-    return idsetlike_binary(left, right, IDSET_OP_INTERSECTION);
+    return idsetlike_intersection(left, right);
 }
 
 static PyObject *
 iddictkeys_or(PyObject *left, PyObject *right)
 {
-    return idsetlike_binary(left, right, IDSET_OP_UNION);
+    return idsetlike_union(left, right);
 }
 
 static PyObject *
 iddictkeys_sub(PyObject *left, PyObject *right)
 {
-    return idsetlike_binary(left, right, IDSET_OP_DIFFERENCE);
+    return idsetlike_difference(left, right);
 }
 
 static PyObject *
 iddictkeys_xor(PyObject *left, PyObject *right)
 {
-    return idsetlike_binary(left, right, IDSET_OP_SYMMETRIC_DIFFERENCE);
+    return idsetlike_symmetric_difference(left, right);
 }
 
 static PyNumberMethods iddictkeys_as_number = {
@@ -540,9 +536,15 @@ static PySequenceMethods iddictvalues_as_sequence = {
     .sq_length = (lenfunc)iddictview_length,
 };
 
-static PyMethodDef iddict_set_view_methods[] = {
+static PyMethodDef iddictkeys_methods[] = {
     {"__reversed__", (PyCFunction)iddictview_reversed, METH_NOARGS, NULL},
-    {"isdisjoint", iddictview_isdisjoint, METH_O, NULL},
+    {"isdisjoint", idsetlike_isdisjoint, METH_O, NULL},
+    {NULL},
+};
+
+static PyMethodDef iddictitems_methods[] = {
+    {"__reversed__", (PyCFunction)iddictview_reversed, METH_NOARGS, NULL},
+    {"isdisjoint", iddictitems_isdisjoint, METH_O, NULL},
     {NULL},
 };
 
@@ -570,7 +572,7 @@ static PyTypeObject IdentityKeysType = {
     .tp_clear = (inquiry)iddictview_clear,
     .tp_richcompare = idsetlike_richcompare,
     .tp_iter = (getiterfunc)iddictview_iter,
-    .tp_methods = iddict_set_view_methods,
+    .tp_methods = iddictkeys_methods,
     .tp_getset = iddictview_getset,
 };
 
@@ -588,7 +590,7 @@ static PyTypeObject IdentityItemsType = {
     .tp_clear = (inquiry)iddictview_clear,
     .tp_richcompare = iddictitems_richcompare,
     .tp_iter = (getiterfunc)iddictview_iter,
-    .tp_methods = iddict_set_view_methods,
+    .tp_methods = iddictitems_methods,
     .tp_getset = iddictview_getset,
 };
 
