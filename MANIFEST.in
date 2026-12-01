@@ -1,3 +1,4 @@
+include CHANGELOG.md
 include src/collex/identity/dict.h
 include src/collex/identity/set.h
 include benchmarks/containers.py

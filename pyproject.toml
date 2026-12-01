@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "collex"
 version = "0.1.0"
-description = "Ordered, identity-based and case-folded containers and read-only views"
+description = "Collection types and utilities for Python"
 readme = "README.md"
 license-files = ["LICENSE.cpython"]
 requires-python = ">=3.15,<3.16"

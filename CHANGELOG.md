@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.1.0 - 2026-12-01
+
+Initial release for CPython 3.15 with the GIL enabled. Wheels are available for Windows x86-64, Linux x86-64 and ARM64, and macOS Intel and Apple silicon.
+
+- `OrderedDict` inserts and moves entries relative to existing keys, swaps entries, and looks up adjacent keys. `KeyedDict` and `KeyedOrderedDict` derive keys from values.
+- `IdentityDict` and `IdentitySet` distinguish objects by identity and accept unhashable keys or members.
+- `CaseFoldDict` and `CaseFoldSet`, including their frozen variants, normalize string keys or members for case-insensitive lookup. Use `.casefolded` to access the normalized contents.
+- `SequenceProxy`, `SetProxy`, and `MappingProxy` provide live read-only views.
+
+See the [API guide](https://github.com/MechanicPig/collex/blob/v0.1.0/docs/api.md) for usage and complexity.
