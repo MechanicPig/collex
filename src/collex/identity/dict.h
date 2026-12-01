@@ -35,7 +35,8 @@ iddict_entries(IdentityDictKeysObject *keys)
     return (IdentityDictEntry *)(keys->dk_indices + iddict_index_bytes(keys));
 }
 
-/* Return a borrowed live entry. The keys table must stay valid during the scan. */
+/* Return a borrowed live entry from a non-NULL keys table. The caller keeps
+   the storage alive and prevents resize or clear until the scan is done. */
 static inline const IdentityDictEntry *
 iddict_next(IdentityDictKeysObject *keys, Py_ssize_t *pos)
 {

@@ -8,4 +8,11 @@ The IdentityDict and IdentitySet tables compare key pointers and own references 
 
 Returned symmetric differences between native identity operands allocate the result before borrowing entries from either input. Probing and growing the result use pointer identity and raw table allocation. Neither input is mutated during these scans.
 
+## Maintaining the C extensions
+
+- Use CPython slot names, such as `or`, `ior`, `richcompare`, `iternext`, `traverse`, and `dealloc`. Named methods use the full public operation name. Prefixes identify the receiver or operands. Internally, `idsetlike_` covers `IdentitySet` and `IdentityDict.keys()`.
+- Give distinct algorithms distinct entry points. Use flags for paths that share the same control flow. Keep argument parsing and slot acceptance rules near the Python adapters.
+- Document storage preconditions, ownership, failure returns, and callbacks where they affect callers. Keep the owner and its storage alive while borrowing table entries. Complete allocations that may run GC before taking borrowed pointers and publish replacement storage before releasing references that may run finalizers.
+- Match the C API signatures and return conventions at method and slot boundaries. Keep formatting edits local in files adapted from CPython.
+
 On Linux, pass a CPython source archive for the version in `.python-version` and a build directory to `bash tools/check-native.sh`. The script builds a debug interpreter and runs the suite against both ordinary and ASan/UBSan-instrumented extension builds. The sanitizer run uses the system allocator and checks memory accesses and undefined behavior. Leak detection is disabled for that run.

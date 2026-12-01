@@ -18,8 +18,9 @@ static int odict_insert_hash(PyObject *, PyObject *, PyObject *, Py_hash_t);
 /* Keep the CPython 3.15 known-hash API dependencies together. */
 PyAPI_FUNC(int) _PyDict_SetItem_KnownHash(PyObject *, PyObject *, PyObject *, Py_hash_t);
 
+/* Write only the backing dict with the supplied hash. Callers maintain the node index. */
 static int
-odict_dict_setitem(PyObject *mapping, PyObject *key, PyObject *value, Py_hash_t hash)
+odict_dict_setitem_known_hash(PyObject *mapping, PyObject *key, PyObject *value, Py_hash_t hash)
 {
     return _PyDict_SetItem_KnownHash(mapping, key, value, hash);
 }
@@ -257,9 +258,9 @@ odictnode_dealloc(OrderedDictNode *node)
     PyMem_Free(node);
 }
 
-/* Repeated calls on the same node are no-ops. */
+/* Unlink the node without touching the index. Always invalidate iterators. */
 static void
-odict_remove_node(OrderedDictObject *od, OrderedDictNode *node)
+odict_unlink_node(OrderedDictObject *od, OrderedDictNode *node)
 {
     if (ODICT_FIRST(od) == node)
         ODICT_FIRST(od) = ODICT_NODE_NEXT(node);
@@ -276,13 +277,14 @@ odict_remove_node(OrderedDictObject *od, OrderedDictNode *node)
     od->od_state++;
 }
 
+/* Remove the index entry, unlink the node, and release it. */
 static void
-odict_forget_node(OrderedDictObject *od, OrderedDictNode *node)
+odict_delete_node(OrderedDictObject *od, OrderedDictNode *node)
 {
     size_t slot = odict_node_index_slot(od->od_nodes, od->od_capacity, node);
     od->od_nodes[slot] = ODICT_NODE_DELETED;
     --od->od_used;
-    odict_remove_node(od, node);
+    odict_unlink_node(od, node);
     odictnode_dealloc(node);
 }
 
@@ -407,7 +409,7 @@ odict_or(PyObject *left, PyObject *right)
 }
 
 static PyObject *
-odict_inplace_or(PyObject *self, PyObject *other)
+odict_ior(PyObject *self, PyObject *other)
 {
     if (mutablemapping_update_arg(self, other) < 0) {
         return NULL;
@@ -419,7 +421,7 @@ odict_inplace_or(PyObject *self, PyObject *other)
 
 static PyNumberMethods odict_as_number = {
     .nb_or = odict_or,
-    .nb_inplace_or = odict_inplace_or,
+    .nb_inplace_or = odict_ior,
 };
 
 /* ----------------------------------------------
@@ -551,7 +553,7 @@ odict_popkey_hash(PyObject *od, PyObject *key, PyObject *failobj,
     if (node != NULL) {
         int status = PyDict_Pop(od, key, &value);
         if (status == 1) {
-            odict_forget_node(self, node);
+            odict_delete_node(self, node);
         }
         else if (status == 0) {
             odict_key_error(key);
@@ -733,14 +735,14 @@ OrderedDict_move_to_end_impl(OrderedDictObject *self, PyObject *key, int last)
         if (last) {
             /* Only move if not already the last one. */
             if (node != ODICT_LAST(self)) {
-                odict_remove_node(self, node);
+                odict_unlink_node(self, node);
                 odict_add_tail(self, node);
             }
         }
         else {
             /* Only move if not already the first one. */
             if (node != ODICT_FIRST(self)) {
-                odict_remove_node(self, node);
+                odict_unlink_node(self, node);
                 odict_add_head(self, node);
             }
         }
@@ -863,12 +865,13 @@ odict_place_relative(OrderedDictObject *self, PyObject *key, PyObject *anchor,
     }
     OrderedDictNode *next = after ? position->next : position;
     if (node != next && node->next != next) {
-        odict_remove_node(self, node);
+        odict_unlink_node(self, node);
         odict_insert_node_before(self, node, next);
     }
     return 0;
 }
 
+/* Insertion takes (anchor, key, value); movement takes (key, anchor). */
 static PyObject *
 odict_relative(PyObject *op, PyObject *const *args, Py_ssize_t nargs,
                const char *name, int insert, int after)
@@ -974,12 +977,12 @@ odict_swap(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
         }
         OrderedDictNode *after_a = a->next;
         OrderedDictNode *after_b = b->next;
-        odict_remove_node(od, a);
+        odict_unlink_node(od, a);
         if (after_a == b) {
             odict_insert_node_before(od, a, after_b);
         }
         else {
-            odict_remove_node(od, b);
+            odict_unlink_node(od, b);
             odict_insert_node_before(od, b, after_a);
             odict_insert_node_before(od, a, after_b);
         }
@@ -1271,7 +1274,7 @@ odict_insert_hash(PyObject *op, PyObject *key, PyObject *value, Py_hash_t hash)
         PyErr_NoMemory();
         return -1;
     }
-    if (odict_dict_setitem(op, key, value, hash) < 0) {
+    if (odict_dict_setitem_known_hash(op, key, value, hash) < 0) {
         PyMem_Free(node);
         return -1;
     }
@@ -1289,7 +1292,7 @@ static int
 odict_setitem_hash(PyObject *op, PyObject *key, PyObject *value, Py_hash_t hash)
 {
     if (odict_find_node_hash(ODICT_CAST(op), key, hash) != NULL) {
-        return odict_dict_setitem(op, key, value, hash);
+        return odict_dict_setitem_known_hash(op, key, value, hash);
     }
     return PyErr_Occurred() ? -1 : odict_insert_hash(op, key, value, hash);
 }
@@ -1318,7 +1321,7 @@ odict_delitem(PyObject *op, PyObject *key)
     PyObject *value = NULL;
     int result = PyErr_Occurred() ? -1 : PyDict_Pop(op, key, &value);
     if (result == 1 && node != NULL) {
-        odict_forget_node(od, node);
+        odict_delete_node(od, node);
     }
     if (result == 0) {
         odict_key_error(key);

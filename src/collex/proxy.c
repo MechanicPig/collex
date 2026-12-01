@@ -205,25 +205,25 @@ setproxy_isdisjoint(PyObject *self, PyObject *other)
 /* Like mappingproxy's union, dispatch the operation on the wrapped objects.
    In-place slots are deliberately absent. */
 static PyObject *
-setproxy_union(PyObject *left, PyObject *right)
+setproxy_or(PyObject *left, PyObject *right)
 {
     return PyNumber_Or(setproxy_unwrap(left), setproxy_unwrap(right));
 }
 
 static PyObject *
-setproxy_intersection(PyObject *left, PyObject *right)
+setproxy_and(PyObject *left, PyObject *right)
 {
     return PyNumber_And(setproxy_unwrap(left), setproxy_unwrap(right));
 }
 
 static PyObject *
-setproxy_difference(PyObject *left, PyObject *right)
+setproxy_sub(PyObject *left, PyObject *right)
 {
     return PyNumber_Subtract(setproxy_unwrap(left), setproxy_unwrap(right));
 }
 
 static PyObject *
-setproxy_symmetric_difference(PyObject *left, PyObject *right)
+setproxy_xor(PyObject *left, PyObject *right)
 {
     return PyNumber_Xor(setproxy_unwrap(left), setproxy_unwrap(right));
 }
@@ -265,10 +265,10 @@ static PySequenceMethods setproxy_as_sequence = {
 };
 
 static PyNumberMethods setproxy_as_number = {
-    .nb_subtract = setproxy_difference,
-    .nb_and = setproxy_intersection,
-    .nb_xor = setproxy_symmetric_difference,
-    .nb_or = setproxy_union,
+    .nb_subtract = setproxy_sub,
+    .nb_and = setproxy_and,
+    .nb_xor = setproxy_xor,
+    .nb_or = setproxy_or,
 };
 
 static PyTypeObject SequenceProxyType = {

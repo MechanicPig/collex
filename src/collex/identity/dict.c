@@ -557,7 +557,7 @@ iddict_update_internal(PyObject *self, PyObject *other)
 }
 
 static int
-iddict_update_common(PyObject *self, PyObject *args, PyObject *kwargs)
+iddict_init(PyObject *self, PyObject *args, PyObject *kwargs)
 {
     PyObject *other = NULL;
     if (!PyArg_UnpackTuple(args, "IdentityDict", 0, 1, &other)) {
@@ -1049,7 +1049,7 @@ static PyTypeObject IdentityDictType = {
     .tp_richcompare = iddict_richcompare,
     .tp_iter = (getiterfunc)iddict_iter,
     .tp_methods = iddict_methods,
-    .tp_init = iddict_update_common,
+    .tp_init = iddict_init,
     .tp_new = iddict_new,
 };
 

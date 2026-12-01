@@ -52,6 +52,7 @@ def _contains_folded(storage: Container[str], value: object, /) -> bool:
 
 
 def _iter_folded(values: Iterable[str]) -> Iterable[str]:
+    """Fold lazily and propagate conversion errors, or reuse already folded storage."""
     if isinstance(values, _CaseFoldSetOperations):
         return values._data
 
@@ -63,6 +64,7 @@ def _iter_folded(values: Iterable[str]) -> Iterable[str]:
 
 
 def _iter_foldable(values: Iterable[object]) -> Iterable[str]:
+    """Fold lazily, skipping non-foldable values, or reuse already folded storage."""
     if isinstance(values, _CaseFoldSetOperations):
         return values._data
 
@@ -78,6 +80,7 @@ def _iter_foldable(values: Iterable[object]) -> Iterable[str]:
 
 
 def _folded(values: Iterable[str]) -> _SetStorage:
+    """Materialize strictly folded keys or return the existing folded storage."""
     if isinstance(values, _CaseFoldSetOperations):
         return values._data
     return set(map(_fold, values))
