@@ -47,6 +47,121 @@ def test_ordered_dict_update_applies_positional_items_before_keywords() -> None:
     assert list(mapping.items()) == [('a', 1), ('b', 4), ('c', 3), ('d', 5)]
 
 
+def test_ordered_merge_distinguishes_exact_tuples_and_tuple_subclasses() -> None:
+    calls: list[str] = []
+
+    class Pair(tuple[str, int]):
+        def __iter__(self) -> Iterator[str | int]:
+            calls.append('iterated pair')
+            yield 'from_iter'
+            yield 2
+
+    pairs = [('exact', 1), Pair(('stored', 0))]
+    mapping = OrderedDict(pairs, keyword=3)
+    assert list(mapping.items()) == [('exact', 1), ('from_iter', 2), ('keyword', 3)]
+    mapping.update(pairs)
+    assert list(mapping.items()) == [('exact', 1), ('from_iter', 2), ('keyword', 3)]
+    assert calls == ['iterated pair', 'iterated pair']
+    mapping.update(mapping)
+    mapping |= [('exact', 4), ('union', 5)]
+    assert list(mapping.items()) == [('exact', 4), ('from_iter', 2), ('keyword', 3), ('union', 5)]
+
+
+@pytest.mark.parametrize(
+    ('pair', 'message'),
+    [
+        ((), 'need more than 0 values'),
+        (('short',), 'need more than 1 value'),
+        (('long', 2, 3), 'too many values to unpack'),
+    ],
+)
+def test_ordered_merge_invalid_tuple_keeps_partial_update(
+    pair: tuple[object, ...], message: str
+) -> None:
+    mapping = OrderedDict(existing=0)
+    with pytest.raises(ValueError, match=message):
+        getattr(mapping, 'update')([('applied', 1), pair, ('late', 2)], keyword=3)
+    assert list(mapping.items()) == [('existing', 0), ('applied', 1)]
+
+
+def test_ordered_merge_lazy_pair_consumes_only_three_items() -> None:
+    def pair() -> Iterator[object]:
+        yield 'first'
+        yield 1
+        yield 'extra'
+        raise AssertionError('read past the third item')
+
+    mapping = OrderedDict(existing=0)
+    with pytest.raises(ValueError, match='too many values to unpack'):
+        getattr(mapping, 'update')([('applied', 1), pair()])
+    assert list(mapping.items()) == [('existing', 0), ('applied', 1)]
+
+
+@pytest.mark.parametrize('inner', [False, True])
+def test_ordered_merge_preserves_iterator_errors(inner: bool) -> None:
+    def pairs() -> Iterator[tuple[str, int]]:
+        yield 'applied', 1
+        raise LookupError('iteration failed')
+
+    def pair() -> Iterator[object]:
+        yield 'incomplete'
+        yield 2
+        raise LookupError('iteration failed')
+
+    mapping = OrderedDict(existing=0)
+    with pytest.raises(LookupError, match='iteration failed'):
+        getattr(mapping, 'update')([('applied', 1), pair()] if inner else pairs(), keyword=3)
+    assert list(mapping.items()) == [('existing', 0), ('applied', 1)]
+
+
+def test_ordered_merge_snapshots_exact_dict_and_calls_subclass_setter() -> None:
+    source = {'first': 1, 'second': 2, 'stop': 3, 'late': 4}
+    calls: list[tuple[str, int]] = []
+
+    class Receiver(OrderedDict[str, int]):
+        def __setitem__(self, key: str, value: int, /) -> None:
+            calls.append((key, value))
+            if key == 'first':
+                source.clear()
+            if key == 'stop':
+                raise LookupError('setter failed')
+            super().__setitem__(key, value)
+
+    mapping = Receiver()
+    with pytest.raises(LookupError, match='setter failed'):
+        mapping.update(source, keyword=5)
+    assert source == {}
+    assert calls == [('first', 1), ('second', 2), ('stop', 3)]
+    assert list(mapping.items()) == [('first', 1), ('second', 2)]
+
+
+@pytest.mark.parametrize('method', ['hash', 'eq'])
+def test_ordered_merge_setitem_error_keeps_partial_update(method: str) -> None:
+    armed = False
+
+    class Key:
+        def __hash__(self) -> int:
+            if armed and method == 'hash':
+                raise ValueError('key callback failed')
+            return 42
+
+        def __eq__(self, other: object) -> bool:
+            if armed and method == 'eq':
+                raise ValueError('key callback failed')
+            return self is other
+
+    stored, failing = Key(), Key()
+    mapping: OrderedDict[object, int] = OrderedDict([(stored, 0)])
+    armed = True
+    with pytest.raises(ValueError, match='key callback failed'):
+        mapping.update([('applied', 1), (failing, 2), ('late', 3)])
+    armed = False
+    assert list(mapping.items()) == [(stored, 0), ('applied', 1)]
+    assert dict(dict.items(mapping)) == {stored: 0, 'applied': 1}
+    mapping.update([(failing, 2)])
+    assert list(mapping) == [stored, 'applied', failing]
+
+
 def test_ordered_dict_checks_anchors_and_duplicate_keys() -> None:
     key = (1, 2)
     missing = (3, 4)

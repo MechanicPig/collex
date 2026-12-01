@@ -382,7 +382,8 @@ static PyMappingMethods odict_as_mapping = {
  * OrderedDict number methods
  */
 
-static int mutablemapping_update_arg(PyObject*, PyObject*);
+static int odict_merge(PyObject *, PyObject *);
+static int odict_merge_pairs(PyObject *, PyObject *);
 
 static PyObject *
 odict_or(PyObject *left, PyObject *right)
@@ -404,7 +405,7 @@ odict_or(PyObject *left, PyObject *right)
     if (!new) {
         return NULL;
     }
-    if (mutablemapping_update_arg(new, right) < 0) {
+    if (odict_merge(new, right) < 0) {
         Py_DECREF(new);
         return NULL;
     }
@@ -414,7 +415,7 @@ odict_or(PyObject *left, PyObject *right)
 static PyObject *
 odict_ior(PyObject *self, PyObject *other)
 {
-    if (mutablemapping_update_arg(self, other) < 0) {
+    if (odict_merge(self, other) < 0) {
         return NULL;
     }
     return Py_NewRef(self);
@@ -666,7 +667,6 @@ static PyObject * odictitems_new(PyObject *od, PyObject *Py_UNUSED(ignored));  /
 PyDoc_STRVAR(odict_update__doc__, "");
 
 /* forward */
-static PyObject * mutablemapping_update(PyObject *, PyObject *, PyObject *);
 static PyObject * odict_update(PyObject *, PyObject *const *, Py_ssize_t, PyObject *);
 
 
@@ -1243,25 +1243,24 @@ odict_iter(PyObject *op)
 static int
 odict_init(PyObject *self, PyObject *args, PyObject *kwds)
 {
-    PyObject *res;
-    Py_ssize_t len = PyObject_Length(args);
-
-    if (len == -1)
-        return -1;
-    if (len > 1) {
-        const char *msg = "expected at most 1 argument, got %zd";
-        PyErr_Format(PyExc_TypeError, msg, len);
+    Py_ssize_t nargs = PyTuple_GET_SIZE(args);
+    if (nargs > 1) {
+        PyErr_Format(PyExc_TypeError, "expected at most 1 argument, got %zd", nargs);
         return -1;
     }
-
-    /* __init__() triggering update() is just the way things are! */
-    res = mutablemapping_update(self, args, kwds);
-    if (res == NULL) {
+    if (nargs == 1 && odict_merge(self, PyTuple_GET_ITEM(args, 0)) < 0) {
         return -1;
-    } else {
-        Py_DECREF(res);
-        return 0;
     }
+    if (kwds != NULL && PyDict_GET_SIZE(kwds) != 0) {
+        PyObject *items = PyDict_Items(kwds);
+        if (items == NULL) {
+            return -1;
+        }
+        int result = odict_merge_pairs(self, items);
+        Py_DECREF(items);
+        return result;
+    }
+    return 0;
 }
 
 /* OrderedDictType */
@@ -1801,62 +1800,29 @@ odictvalues_new(PyObject *od, PyObject *Py_UNUSED(ignored))
     return odictview_new(od, &OrderedValuesType);
 }
 
-/* ----------------------------------------------
-   MutableMapping implementations
-
-Mapping:
-
-============ ===========
-method       uses
-============ ===========
-__contains__ __getitem__
-__eq__       items
-__getitem__  +
-__iter__     +
-__len__      +
-__ne__       __eq__
-get          __getitem__
-items        ItemsView
-keys         KeysView
-values       ValuesView
-============ ===========
-
-ItemsView uses __len__, __iter__, and __getitem__.
-KeysView uses __len__, __iter__, and __contains__.
-ValuesView uses __len__, __iter__, and __getitem__.
-
-MutableMapping:
-
-============ ===========
-method       uses
-============ ===========
-__delitem__  +
-__setitem__  +
-clear        popitem
-pop          __getitem__
-             __delitem__
-popitem      __iter__
-             _getitem__
-             __delitem__
-setdefault   __getitem__
-             __setitem__
-update       __setitem__
-============ ===========
-*/
+/* Merge inputs through __setitem__, which may execute Python. */
 
 static int
-mutablemapping_add_pairs(PyObject *self, PyObject *iterable)
+odict_merge_pairs(PyObject *self, PyObject *iterable)
 {
-    PyObject *pair, *it, *unexpected;
-    int res = 0;
-
-    it = PyObject_GetIter(iterable);
-    if (it == NULL)
+    PyObject *it = PyObject_GetIter(iterable);
+    if (it == NULL) {
         return -1;
-    PyErr_Clear();
+    }
 
+    int res = 0;
+    PyObject *pair;
     while ((pair = PyIter_Next(it)) != NULL) {
-        /* could be more efficient (see UNPACK_SEQUENCE in ceval.c) */
+        if (PyTuple_CheckExact(pair) && PyTuple_GET_SIZE(pair) == 2) {
+            /* Keep the tuple alive across the setter callback. */
+            res = PyObject_SetItem(self, PyTuple_GET_ITEM(pair, 0), PyTuple_GET_ITEM(pair, 1));
+            Py_DECREF(pair);
+            if (res < 0 || PyErr_Occurred()) {
+                break;
+            }
+            continue;
+        }
+
         PyObject *key = NULL, *value = NULL;
         PyObject *pair_iterator = PyObject_GetIter(pair);
         if (pair_iterator == NULL)
@@ -1878,7 +1844,7 @@ mutablemapping_add_pairs(PyObject *self, PyObject *iterable)
             goto Done;
         }
 
-        unexpected = PyIter_Next(pair_iterator);
+        PyObject *unexpected = PyIter_Next(pair_iterator);
         if (unexpected != NULL) {
             Py_DECREF(unexpected);
             PyErr_SetString(PyExc_ValueError,
@@ -1895,27 +1861,26 @@ Done:
         Py_XDECREF(pair_iterator);
         Py_XDECREF(key);
         Py_XDECREF(value);
-        if (PyErr_Occurred())
+        if (res < 0 || PyErr_Occurred()) {
             break;
+        }
     }
     Py_DECREF(it);
 
-    if (res < 0 || PyErr_Occurred() != NULL)
-        return -1;
-    else
-        return 0;
+    return res < 0 || PyErr_Occurred() ? -1 : 0;
 }
 
 static int
-mutablemapping_update_arg(PyObject *self, PyObject *other)
+odict_merge(PyObject *self, PyObject *other)
 {
     int res = 0;
     if (PyAnyDict_CheckExact(other)) {
+        /* The receiver can mutate the source during assignment. */
         PyObject *items = PyDict_Items(other);
         if (items == NULL) {
             return -1;
         }
-        res = mutablemapping_add_pairs(self, items);
+        res = odict_merge_pairs(self, items);
         Py_DECREF(items);
         return res;
     }
@@ -1961,12 +1926,11 @@ mutablemapping_update_arg(PyObject *self, PyObject *other)
         if (items == NULL) {
             return -1;
         }
-        res = mutablemapping_add_pairs(self, items);
+        res = odict_merge_pairs(self, items);
         Py_DECREF(items);
         return res;
     }
-    res = mutablemapping_add_pairs(self, other);
-    return res;
+    return odict_merge_pairs(self, other);
 }
 
 static PyObject *
@@ -1976,7 +1940,7 @@ odict_update(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *
         PyErr_Format(PyExc_TypeError, "update() takes at most 1 positional argument (%zd given)", nargs);
         return NULL;
     }
-    if (nargs == 1 && mutablemapping_update_arg(self, args[0]) < 0) {
+    if (nargs == 1 && odict_merge(self, args[0]) < 0) {
         return NULL;
     }
     if (kwnames != NULL) {
@@ -1987,45 +1951,6 @@ odict_update(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *
             }
         }
     }
-    Py_RETURN_NONE;
-}
-
-static PyObject *
-mutablemapping_update(PyObject *self, PyObject *args, PyObject *kwargs)
-{
-    int res;
-    /* first handle args, if any */
-    assert(args == NULL || PyTuple_Check(args));
-    Py_ssize_t len = (args != NULL) ? PyTuple_GET_SIZE(args) : 0;
-    if (len > 1) {
-        const char *msg = "update() takes at most 1 positional argument (%zd given)";
-        PyErr_Format(PyExc_TypeError, msg, len);
-        return NULL;
-    }
-
-    if (len) {
-        PyObject *other = PyTuple_GET_ITEM(args, 0);  /* borrowed reference */
-        assert(other != NULL);
-        Py_INCREF(other);
-        res = mutablemapping_update_arg(self, other);
-        Py_DECREF(other);
-        if (res < 0) {
-            return NULL;
-        }
-    }
-
-    /* now handle kwargs */
-    assert(kwargs == NULL || PyAnyDict_Check(kwargs));
-    if (kwargs != NULL && PyDict_GET_SIZE(kwargs)) {
-        PyObject *items = PyDict_Items(kwargs);
-        if (items == NULL)
-            return NULL;
-        res = mutablemapping_add_pairs(self, items);
-        Py_DECREF(items);
-        if (res == -1)
-            return NULL;
-    }
-
     Py_RETURN_NONE;
 }
 
