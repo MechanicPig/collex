@@ -2,6 +2,39 @@
 
 Run `uv run python benchmarks/containers.py` in each build. By default the benchmark uses 100, 1,000, 10,000, and 100,000 objects, 100 calls per round, and the fastest of five rounds. Pass `--size` repeatedly to select sizes. Peak allocations are measured separately with `tracemalloc` during one call. Shallow storage is measured with `sys.getsizeof()` on populated containers and includes their owned table allocations. Shared keys, values, and allocator overhead beyond `getsizeof()` are excluded.
 
+## OrderedDict deletion and setdefault
+
+Compared `c8001fc` and `944f8ab` on the same CPython 3.15.2 interpreter, GCC 15.2.0 with `-O2 -Werror`, and one pinned logical CPU under Linux x86-64 WSL2. Address randomization was disabled. Run `uv run python benchmarks/containers.py --ordered-mutations --size 100 --size 1000 --size 10000 --number 80 --rounds 5`. Each invocation operates on a separate prebuilt receiver. Eight additional keys have distinct hashes or share the target's hash. Except for `popitem()`, successful lookups use a query that equals the stored key but is a separate object. The table gives the median of each revision's three fastest rounds in ns/call. The paired runs alternated which build ran first.
+
+| Operation | Target key | 100 background keys | 1,000 background keys | 10,000 background keys |
+| --- | --- | ---: | ---: | ---: |
+| `del` | distinct | 204 → 214 | 456 → 363 | 899 → 1,510 |
+| `del` | colliding | 950 → 945 | 1,671 → 2,100 | 7,038 → 7,672 |
+| `pop()` | distinct | 216 → 224 | 423 → 388 | 883 → 1,443 |
+| `pop()` | colliding | 976 → 970 | 2,703 → 2,546 | 6,874 → 6,796 |
+| `popitem()` | distinct | 124 → 94 | 274 → 229 | 784 → 1,149 |
+| `popitem()` | colliding | 889 → 820 | 1,819 → 1,813 | 7,264 → 4,255 |
+| `setdefault()` hit | distinct | 144 → 145 | 236 → 255 | 317 → 802 |
+| `setdefault()` hit | colliding | 520 → 525 | 1,363 → 1,243 | 3,500 → 3,409 |
+| `setdefault()` miss | distinct | 127 → 111 | 278 → 222 | 660 → 950 |
+| `setdefault()` miss | colliding | 1,246 → 1,179 | 2,719 → 2,633 | 7,160 → 6,667 |
+
+The larger batches showed substantial timing variation, including on ordinary deletion. A follow-up loaded both binaries in one interpreter, used the same key objects for both builds, and reduced each batch to 16 receivers. With 10,000 background keys, the median of seven paired runs for `popitem()` was 867 to 768 ns with a distinct target hash and 3,276 to 2,614 ns with collisions. For `setdefault()` miss the same medians were 725 to 664 ns and 4,097 to 3,641 ns. `setdefault()` hit measured 673 to 753 ns for the distinct target and 2,331 to 2,217 ns with collisions. Ordinary `del` and `pop()` retain the public `PyDict_Pop` path and their measurements varied across runs and sizes.
+
+Initial and final shallow storage and peak allocations matched in all measured workloads. The only measured allocation was the 32 B node on a `setdefault()` miss.
+
+The hash-call counts below use CPython 3.15.2 and the same shape as the timing benchmark. They also held for colliding keys.
+
+| Operation | Standard-library OrderedDict | collex before | collex after |
+| --- | ---: | ---: | ---: |
+| `del` | 1 | 2 | 2 |
+| `pop()` | 1 | 2 | 2 |
+| `popitem()` | 0 | 1 | 0 |
+| `setdefault()` hit | 1 | 1 | 1 |
+| `setdefault()` miss | 2 | 2 | 1 |
+
+The old `popitem()` searched the node index and then the backing dict before locating the index slot for removal. The new path starts from the live node and probes the backing dict twice, retaining the value before deletion. The pointer-only search for the index slot to remove still runs. With eight colliding keys and 100 background keys, both versions made 16 equality calls in the fixture. The callbacks now come from the backing dict twice, so their order depends on its probe path. Ordinary `pop()` and `del` keep the query-key lookup and made 18 equality calls each in that fixture.
+
 ## IdentitySet toggle and shared scans
 
 Compared `d7506dd` and `d721984` on Linux x86-64 under WSL2 with the same CPython 3.15.2 interpreter, GCC 15.2.0, `CFLAGS="-O2 -Werror"`, one pinned logical CPU, and address randomization disabled. The table reports nanoseconds per call, taking the median of three paired runs that alternated which build ran first. Each run used the quickest of five rounds of 30 calls.

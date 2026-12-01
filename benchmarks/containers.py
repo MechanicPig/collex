@@ -5,10 +5,10 @@ import json
 import platform
 import tracemalloc
 from collections import OrderedDict as NativeOrderedDict
-from collections.abc import Callable, Iterable, MutableMapping, MutableSet
+from collections.abc import Callable, Iterable, Iterator, MutableMapping, MutableSet
 from sys import getsizeof
 from time import perf_counter_ns
-from timeit import repeat
+from timeit import Timer, repeat
 
 from collex import IdentityDict, IdentitySet, OrderedDict, SequenceProxy
 
@@ -204,17 +204,99 @@ def inplace_xor_workloads(size: int, number: int, rounds: int) -> dict[str, dict
     return results
 
 
+class OrderedKey:
+    def __init__(self, value: int, hash_value: int) -> None:
+        self.value = value
+        self.hash_value = hash_value
+
+    def __hash__(self) -> int:
+        return self.hash_value
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, OrderedKey) and self.value == other.value
+
+
+def measure_ordered_mutation(
+    prepare: Callable[[], OrderedDict[object, int]],
+    mutate: Callable[[OrderedDict[object, int]], object],
+    number: int,
+    rounds: int,
+) -> dict[str, int]:
+    receivers: Iterator[OrderedDict[object, int]] = iter(())
+
+    def setup() -> None:
+        nonlocal receivers
+        receivers = iter([prepare() for _ in range(number)])
+
+    duration = min(Timer(lambda: mutate(next(receivers)), setup).repeat(rounds, number))
+    receiver = prepare()
+    initial_size = getsizeof(receiver)
+    tracemalloc.start()
+    try:
+        mutate(receiver)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    return {
+        'ns_per_call': round(duration * 1e9 / number),
+        'peak_bytes': peak,
+        'initial_storage_bytes': initial_size,
+        'result_storage_bytes': getsizeof(receiver),
+    }
+
+
+def ordered_mutation_workloads(size: int, number: int, rounds: int) -> dict[str, dict[str, int]]:
+    regular = [(object(), 0) for _ in range(size)]
+    results: dict[str, dict[str, int]] = {}
+    for collisions in (False, True):
+        keys = [OrderedKey(i, 42 if collisions else i) for i in range(9)]
+        stored = keys[-1]
+        query = OrderedKey(stored.value, stored.hash_value)
+        prefix = [*regular, *((key, 0) for key in keys[:-1])]
+
+        def populated() -> OrderedDict[object, int]:
+            return OrderedDict([*prefix, (stored, 1)])
+
+        def absent() -> OrderedDict[object, int]:
+            return OrderedDict(prefix)
+
+        def delete(mapping: OrderedDict[object, int]) -> None:
+            del mapping[query]
+
+        workloads = (
+            ('delete', populated, delete),
+            ('pop', populated, lambda mapping: mapping.pop(query)),
+            ('popitem', populated, lambda mapping: mapping.popitem()),
+            ('setdefault_hit', populated, lambda mapping: mapping.setdefault(query, 2)),
+            ('setdefault_miss', absent, lambda mapping: mapping.setdefault(query, 2)),
+        )
+        layout = 'colliding' if collisions else 'distinct'
+        for name, prepare, mutate in workloads:
+            results[f'ordered.{name}_{layout}'] = measure_ordered_mutation(
+                prepare, mutate, number, rounds
+            )
+    return results
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--size', action='append', type=int, help='workload size, repeatable')
     parser.add_argument('--number', default=100, type=int)
     parser.add_argument('--rounds', default=5, type=int)
+    parser.add_argument(
+        '--ordered-mutations', action='store_true', help='run only the OrderedDict mutation suite'
+    )
     args = parser.parse_args()
     sizes = args.size or [100, 1000, 10_000, 100_000]
     if min(*sizes, args.number, args.rounds) < 1:
         parser.error('size, number, and rounds must be positive')
     results = {}
     for size in sizes:
+        if args.ordered_mutations:
+            results[size] = {
+                'operations': ordered_mutation_workloads(size, args.number, args.rounds)
+            }
+            continue
         operations, storage = workloads(size)
         results[size] = {
             'storage_bytes': storage,
