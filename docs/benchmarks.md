@@ -2,6 +2,54 @@
 
 Run `uv run python benchmarks/containers.py` in each build. By default the benchmark uses 100, 1,000, 10,000, and 100,000 objects, 100 calls per round, and the fastest of five rounds. Pass `--size` repeatedly to select sizes. Peak allocations are measured separately with `tracemalloc` during one call. Shallow storage is measured with `sys.getsizeof()` on populated containers and includes their owned table allocations. Shared keys, values, and allocator overhead beyond `getsizeof()` are excluded.
 
+## IdentitySet toggle and shared scans
+
+Compared `d7506dd` and `d721984` on Linux x86-64 under WSL2 with the same CPython 3.15.2 interpreter, GCC 15.2.0, `CFLAGS="-O2 -Werror"`, one pinned logical CPU, and address randomization disabled. The table reports nanoseconds per call, taking the median of three paired runs that alternated which build ran first. Each run used the quickest of five rounds of 30 calls.
+
+Each in-place XOR call starts with a separately prepared receiver and a shared native right operand. Construction, restoration, and deallocation are outside the timed loop. Miss-only workloads use either all N absent keys or about N/16 absent keys. The latter needed no growth at the tested sizes. The dummy workload starts with N keys, removes half during setup, then toggles those identities back in. The reserve workload starts from an empty receiver and exercises the existing upfront reserve.
+
+| Workload | 100 keys | 1,000 keys | 10,000 keys | 100,000 keys |
+| --- | ---: | ---: | ---: | ---: |
+| All hits, set | 604 → 519 | 4,630 → 3,889 | 61,293 → 51,385 | 489,230 → 435,320 |
+| All hits, keys view | 452 → 373 | 4,089 → 3,473 | 51,353 → 42,132 | 447,091 → 387,115 |
+| All misses, N keys, set | 772 → 602 | 38,408 → 26,079 | 511,254 → 359,046 | 3,263,134 → 2,738,302 |
+| All misses, N keys, keys view | 656 → 436 | 37,947 → 25,007 | 468,418 → 348,912 | 4,087,903 → 3,490,182 |
+| All misses, about N/16 keys, set | 59 → 47 | 422 → 1,309 | 6,792 → 5,241 | 72,385 → 64,572 |
+| All misses, about N/16 keys, keys view | 60 → 47 | 406 → 1,346 | 6,208 → 4,973 | 63,188 → 53,391 |
+| Half overlap, set | 704 → 574 | 27,416 → 13,234 | 198,775 → 120,450 | 845,201 → 704,762 |
+| Half overlap, keys view | 538 → 411 | 26,508 → 12,452 | 162,686 → 105,463 | 811,175 → 650,769 |
+| Reinsert deleted keys, set | 1,133 → 582 | 14,362 → 7,927 | 161,509 → 90,585 | 1,531,351 → 905,194 |
+| Reinsert deleted keys, keys view | 1,140 → 529 | 13,924 → 7,115 | 138,479 → 73,268 | 1,519,682 → 863,150 |
+| Reserve an empty receiver, set | 835 → 641 | 10,100 → 8,098 | 142,026 → 123,173 | 1,706,223 → 1,414,716 |
+| Reserve an empty receiver, keys view | 626 → 476 | 9,442 → 7,543 | 133,337 → 116,104 | 1,603,255 → 1,339,829 |
+
+Peak allocation and shallow storage matched at every size for both native operands. The smaller miss-only workload and the dummy workload allocated zero traced bytes. At 100,000 keys the full-miss workload grew the original 2,097,296 B receiver to 4,194,448 B, with a traced peak of 4,194,304 B.
+
+The 1,000-key small miss-only workload was sensitive to how each process laid out the objects. A follow-up loaded both builds into one interpreter and used identical object addresses and insertion order in each pair. All eight paired samples favored the revised build for both operand types. The median was 438 to 315 ns with a set and 421 to 314 ns with a keys view.
+
+| Workload | 100 keys | 1,000 keys | 10,000 keys | 100,000 keys |
+| --- | ---: | ---: | ---: | ---: |
+| Set / set intersection, small left | 134 → 106 | 136 → 109 | 130 → 103 | 133 → 111 |
+| 8 vs N keys-view intersection | 174 → 162 | 179 → 181 | 174 → 166 | 173 → 164 |
+| 8 vs N keys-view intersection method | 173 → 158 | 180 → 181 | 172 → 163 | 175 → 162 |
+| 8 vs N keys-view difference | 97 → 97 | 102 → 131 | 95 → 99 | 95 → 106 |
+| 8 vs N keys-view disjointness | 89 → 73 | 91 → 102 | 86 → 77 | 89 → 81 |
+| 8 vs N keys-view XOR | 1,007 → 794 | 9,380 → 7,527 | 99,598 → 78,915 | 1,064,588 → 855,162 |
+| Keys-view XOR, same backing dict | 41 → 40 | 42 → 73 | 41 → 41 | 53 → 61 |
+| Set / set XOR | 1,060 → 645 | 8,146 → 5,098 | 93,066 → 60,411 | 976,458 → 679,833 |
+| Set / view XOR, full overlap | 1,056 → 964 | 8,968 → 8,022 | 93,976 → 85,625 | 1,007,227 → 906,983 |
+| Set / view XOR, one survivor | 1,095 → 987 | 8,952 → 8,065 | 93,300 → 85,068 | 998,833 → 894,629 |
+| Set / view XOR, half overlap | 2,162 → 1,872 | 19,783 → 17,252 | 225,109 → 200,613 | 1,952,213 → 1,651,791 |
+| Set / view XOR, disjoint | 2,591 → 2,166 | 37,361 → 31,491 | 517,428 → 422,563 | 3,828,801 → 3,252,732 |
+| View / view XOR, full overlap | 1,130 → 1,101 | 10,828 → 10,681 | 106,755 → 106,501 | 1,100,320 → 1,071,116 |
+| View / view XOR, one survivor | 1,186 → 1,166 | 11,197 → 11,044 | 107,004 → 110,509 | 1,107,853 → 1,115,368 |
+| View / view XOR, half overlap | 2,288 → 2,036 | 20,742 → 19,407 | 225,790 → 215,337 | 2,111,138 → 1,927,656 |
+| View / view XOR, disjoint | 2,651 → 2,329 | 32,598 → 29,329 | 511,858 → 454,775 | 4,132,171 → 3,554,698 |
+| OrderedDict relative insert and delete | 84 → 74 | 98 → 103 | 84 → 77 | 97 → 77 |
+| OrderedDict move to head and back | 85 → 84 | 114 → 109 | 88 → 88 | 109 → 88 |
+
+The identity workloads and relative OrderedDict operations matched in peak allocation and result storage. The same-dictionary XOR retained a 144 B result at all sizes. A same-process check with 150,000 calls per round measured its median at 37 ns in both builds at 1,000 and 100,000 keys. The 8 vs N keys-view difference in the same check took 91 to 92 ns and 93 to 94 ns respectively.
+
 ## Identity set operation refactor
 
 Compared `b5a21e6` and `5c0c65e` with the same CPython 3.15.2 interpreter, GCC 15.2.0, `CFLAGS="-O2 -Werror"`, and one pinned logical CPU on Linux x86-64 under WSL2. Three paired runs alternated build order and used the same benchmark script at 100, 1,000, 10,000, and 100,000 keys, 30 calls per round and five rounds. Each cell gives the median of the three fastest-round results for each build, in nanoseconds per call.

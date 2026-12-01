@@ -5,8 +5,9 @@ import json
 import platform
 import tracemalloc
 from collections import OrderedDict as NativeOrderedDict
-from collections.abc import Callable, MutableMapping, MutableSet
+from collections.abc import Callable, Iterable, MutableMapping, MutableSet
 from sys import getsizeof
+from time import perf_counter_ns
 from timeit import repeat
 
 from collex import IdentityDict, IdentitySet, OrderedDict, SequenceProxy
@@ -44,6 +45,11 @@ def workloads(size: int) -> tuple[dict[str, Callable[[], object]], dict[str, int
         ordered.insert_before(anchor, temporary, 0)
         del ordered[temporary]
 
+    def move_relative() -> None:
+        ordered.move_before(anchor, keys[0])
+        if size > 1:
+            ordered.move_after(anchor, keys[size // 2 - 1])
+
     def mapping_churn(data: MutableMapping[object, int]) -> None:
         data[temporary] = 0
         del data[temporary]
@@ -57,7 +63,7 @@ def workloads(size: int) -> tuple[dict[str, Callable[[], object]], dict[str, int
         data.move_to_end(anchor)
 
     def update_from_view() -> IdentitySet[object]:
-        result = IdentitySet()
+        result: IdentitySet[object] = IdentitySet()
         result.update(views)
         return result
 
@@ -74,6 +80,7 @@ def workloads(size: int) -> tuple[dict[str, Callable[[], object]], dict[str, int
     sets = {'set': native_set, 'IdentitySet': large}
     operations: dict[str, Callable[[], object]] = {
         'ordered.insert_delete': relative_update,
+        'ordered.move_relative': move_relative,
         'ordered.move_to_end': lambda: move_to_end(ordered),
         'collections.OrderedDict.move_to_end': lambda: move_to_end(native_ordered),
         'identity.intersection_large_left': lambda: large & small,
@@ -116,7 +123,7 @@ def workloads(size: int) -> tuple[dict[str, Callable[[], object]], dict[str, int
     return operations, storage
 
 
-def measure(operation: Callable[[], object], number: int, rounds: int) -> dict[str, float | int]:
+def measure(operation: Callable[[], object], number: int, rounds: int) -> dict[str, int]:
     duration = min(repeat(operation, number=number, repeat=rounds))
     tracemalloc.start()
     try:
@@ -128,6 +135,73 @@ def measure(operation: Callable[[], object], number: int, rounds: int) -> dict[s
     if isinstance(result, IdentitySet):
         metrics['result_storage_bytes'] = getsizeof(result)
     return metrics
+
+
+def measure_inplace_xor(
+    prepare: Callable[[], IdentitySet[object]],
+    other: Iterable[object],
+    number: int,
+    rounds: int,
+) -> dict[str, int]:
+    times: list[int] = []
+    for _ in range(rounds):
+        receivers = [prepare() for _ in range(number)]
+        start = perf_counter_ns()
+        for receiver in receivers:
+            receiver.symmetric_difference_update(other)
+        times.append(perf_counter_ns() - start)
+        del receivers
+        receiver = None
+
+    receiver = prepare()
+    initial_size = getsizeof(receiver)
+    tracemalloc.start()
+    try:
+        receiver.symmetric_difference_update(other)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    return {
+        'ns_per_call': round(min(times) / number),
+        'peak_bytes': peak,
+        'initial_storage_bytes': initial_size,
+        'result_storage_bytes': getsizeof(receiver),
+    }
+
+
+def inplace_xor_workloads(size: int, number: int, rounds: int) -> dict[str, dict[str, int]]:
+    keys = [object() for _ in range(size)]
+    absent = [object() for _ in range(size)]
+
+    def populated() -> IdentitySet[object]:
+        return IdentitySet(keys)
+
+    def with_dummies() -> IdentitySet[object]:
+        receiver = populated()
+        for key in keys[(size + 1) // 2 :]:
+            receiver.remove(key)
+        return receiver
+
+    def empty() -> IdentitySet[object]:
+        return IdentitySet()
+
+    scenarios = (
+        ('hit', populated, keys),
+        ('miss', populated, absent),
+        ('miss_small', populated, absent[: max(1, size // 16)]),
+        ('half', populated, keys[: size // 2] + absent[size // 2 :]),
+        ('dummy', with_dummies, keys[(size + 1) // 2 :]),
+        ('reserve', empty, absent),
+    )
+    results = {}
+    for name, prepare, operand in scenarios:
+        results[f'identity.ixor_set_{name}'] = measure_inplace_xor(
+            prepare, IdentitySet(operand), number, rounds
+        )
+        results[f'identity.ixor_view_{name}'] = measure_inplace_xor(
+            prepare, IdentityDict.fromkeys(operand).keys(), number, rounds
+        )
+    return results
 
 
 def main() -> None:
@@ -147,7 +221,8 @@ def main() -> None:
             'operations': {
                 name: measure(operation, args.number, args.rounds)
                 for name, operation in operations.items()
-            },
+            }
+            | inplace_xor_workloads(size, args.number, args.rounds),
         }
     print(
         json.dumps(
