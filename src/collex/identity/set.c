@@ -530,13 +530,16 @@ iddictkeys_nonempty_table(PyObject *op)
     return mapping == NULL || mapping->ma_used == 0 ? NULL : mapping->ma_keys;
 }
 
-/* Both operands use identity semantics and at least one is a keys view. */
+/* Both operands are native identity containers. Choose the scan before borrowing entries. */
 static int
-idset_add_matching_with_keys(IdentitySetObject *result, PyObject *source,
-                        PyObject *other, int include_matches)
+idsetlike_add_matching(IdentitySetObject *result, PyObject *source,
+                       PyObject *other, int include_matches)
 {
     if (idset_check(source)) {
         IdentitySetObject *set = (IdentitySetObject *)source;
+        if (idset_check(other)) {
+            return idset_add_matching(result, set, (IdentitySetObject *)other, include_matches);
+        }
         if (set->used == 0) {
             return 0;
         }
@@ -570,18 +573,6 @@ idset_add_matching_with_keys(IdentitySetObject *result, PyObject *source,
         }
     }
     return 0;
-}
-
-/* Both operands are native identity containers. Choose the scan before borrowing entries. */
-static int
-idsetlike_add_matching(IdentitySetObject *result, PyObject *source,
-                       PyObject *other, int include_matches)
-{
-    if (idset_check(source) && idset_check(other)) {
-        return idset_add_matching(result, (IdentitySetObject *)source,
-                                  (IdentitySetObject *)other, include_matches);
-    }
-    return idset_add_matching_with_keys(result, source, other, include_matches);
 }
 
 static IdentitySetObject *
