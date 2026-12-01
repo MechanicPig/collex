@@ -132,6 +132,110 @@ def test_ordered_relative_operations_guard_callbacks(callback: str) -> None:
     assert list(mapping) == [anchor, 'tail']
 
 
+def test_ordered_relative_insertion_keeps_position_across_index_growth() -> None:
+    mapping: OrderedDict[int, int] = OrderedDict()
+    with pytest.raises(KeyError) as error:
+        mapping.insert_after(0, 1, 1)
+    assert error.value.args == (0,)
+
+    mapping[0] = 0
+    iterator = iter(mapping)
+    mapping.insert_before(0, -1, -1)
+    with pytest.raises(RuntimeError, match='mutated during iteration'):
+        next(iterator)
+    mapping.insert_after(0, 1, 1)
+    for key in range(2, 100):
+        mapping.insert_before(0, -key, -key)
+        mapping.insert_after(0, key, key)
+    mapping[100] = 100
+
+    expected = [*range(-1, -100, -1), 0, *range(99, 0, -1), 100]
+    assert list(mapping) == expected
+    assert list(reversed(mapping)) == expected[::-1]
+    assert dict(dict.items(mapping)) == {key: key for key in expected}
+
+
+def test_ordered_relative_insertion_propagates_backing_lookup_error() -> None:
+    remaining = 0
+
+    class Key:
+        def __hash__(self) -> int:
+            return 42
+
+        def __eq__(self, other: object) -> bool:
+            nonlocal remaining
+            if remaining:
+                remaining -= 1
+                if remaining == 0:
+                    raise ValueError('backing lookup failed')
+            return self is other
+
+    first, second = Key(), Key()
+    mapping: OrderedDict[object, int] = OrderedDict([(first, 1), ('anchor', 2)])
+    iterator = iter(mapping)
+    remaining = 2
+    with pytest.raises(ValueError, match='backing lookup failed'):
+        mapping.insert_before('anchor', second, 3)
+    assert list(iterator) == [first, 'anchor']
+    assert list(dict.items(mapping)) == [(first, 1), ('anchor', 2)]
+    mapping.insert_before('anchor', second, 3)
+    assert list(mapping) == [first, second, 'anchor']
+
+
+@pytest.mark.parametrize('populated', [False, True])
+@pytest.mark.parametrize('collision', [False, True])
+def test_ordered_delete_missing_key_hashes_once(populated: bool, collision: bool) -> None:
+    class Key:
+        def __init__(self, hash_value: int) -> None:
+            self.hash_value = hash_value
+            self.calls = 0
+
+        def __hash__(self) -> int:
+            self.calls += 1
+            return self.hash_value
+
+    stored = Key(42)
+    query = Key(42 if collision else 43)
+    mapping: OrderedDict[Key, int] = OrderedDict([(stored, 1)] if populated else [])
+    iterator = iter(mapping)
+    with pytest.raises(KeyError) as error:
+        del mapping[query]
+    assert error.value.args[0] is query
+    assert query.calls == 1
+    assert list(iterator) == ([stored] if populated else [])
+    assert list(dict.items(mapping)) == ([(stored, 1)] if populated else [])
+    mapping[query] = 2
+    del mapping[query]
+
+
+@pytest.mark.parametrize('failure', ['hash', 'eq'])
+def test_ordered_delete_propagates_lookup_error(failure: str) -> None:
+    armed = False
+
+    class Key:
+        def __hash__(self) -> int:
+            if armed and failure == 'hash':
+                raise ValueError('hash failed')
+            return 42
+
+        def __eq__(self, other: object) -> bool:
+            if armed and failure == 'eq':
+                raise ValueError('eq failed')
+            return self is other
+
+    stored, query = Key(), Key()
+    mapping: OrderedDict[Key, int] = OrderedDict([(stored, 1)])
+    iterator = iter(mapping)
+    armed = True
+    with pytest.raises(ValueError, match=f'{failure} failed'):
+        del mapping[query]
+    armed = False
+    assert list(iterator) == [stored]
+    assert list(dict.items(mapping)) == [(stored, 1)]
+    mapping[query] = 2
+    del mapping[query]
+
+
 @pytest.mark.parametrize('operation', ['pop', 'setdefault'])
 @pytest.mark.parametrize('lookup', ['hash', 'eq'])
 @pytest.mark.parametrize('failure', ['clear', 'insert', 'move', 'popitem', 'exception'])
@@ -258,6 +362,25 @@ def test_ordered_popitem_uses_stored_hash_and_invalidates_iterator(last: bool) -
     assert mapping.popitem(last=last) == expected[1]
     with pytest.raises(KeyError, match='dictionary is empty'):
         mapping.popitem(last=last)
+
+
+@pytest.mark.parametrize('last', [False, True])
+def test_ordered_popitem_preserves_mapping_when_tuple_allocation_fails(last: bool) -> None:
+    testcapi = pytest.importorskip('_testcapi')
+    call_with_nomemory = getattr(testcapi, 'call_with_nomemory', None)
+    if call_with_nomemory is None:
+        pytest.skip('CPython allocation failure hook is unavailable')
+
+    mapping = OrderedDict(a=1, b=2)
+    popitem = mapping.popitem
+    iterator = iter(mapping)
+    with pytest.raises(MemoryError):
+        gc.collect()  # Clear the tuple freelist before enabling the allocation hook.
+        call_with_nomemory(0, 0, popitem, last)
+
+    assert list(iterator) == ['a', 'b']
+    assert list(mapping.items()) == list(dict.items(mapping)) == [('a', 1), ('b', 2)]
+    assert popitem(last=last) == (('b', 2) if last else ('a', 1))
 
 
 @pytest.mark.parametrize('fail_at', [1, 2])

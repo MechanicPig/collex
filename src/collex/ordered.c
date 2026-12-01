@@ -13,7 +13,6 @@ static PyTypeObject OrderedValuesType;
 static int odict_setitem(PyObject *, PyObject *, PyObject *);
 static int odict_delitem(PyObject *, PyObject *);
 static int odict_setitem_hash(PyObject *, PyObject *, PyObject *, Py_hash_t);
-static int odict_insert_hash(PyObject *, PyObject *, PyObject *, Py_hash_t);
 
 /* Keep the CPython 3.15 known-hash API dependencies together. */
 PyAPI_FUNC(int) _PyDict_SetItem_KnownHash(PyObject *, PyObject *, PyObject *, Py_hash_t);
@@ -70,6 +69,9 @@ typedef struct {
     PyObject *od_inst_dict;      /* OrderedDict().__dict__ */
     PyObject *od_weakreflist;    /* holds weakrefs to the odict */
 } OrderedDictObject;
+
+static int odict_insert_hash(OrderedDictObject *, PyObject *, PyObject *,
+                             Py_hash_t, OrderedDictNode *);
 
 #define ODICT_CAST(op) ((OrderedDictObject *)(op))
 
@@ -538,13 +540,14 @@ OrderedDict_setdefault_impl(OrderedDictObject *self, PyObject *key,
 /*
  * The caller holds the mutation guard. Pop with the query key, preserving the
  * backing dict's lookup semantics. A successful pop consumes the live node
- * (if present) and transfers a strong value reference to the caller.
+ * and transfers a strong value reference to the caller.
  */
 static int
-odict_pop_node(OrderedDictObject *self, OrderedDictNode *node, PyObject *key, PyObject **value)
+odict_pop_query(OrderedDictObject *self, OrderedDictNode *node, PyObject *key, PyObject **value)
 {
+    assert(node != NULL);
     int status = PyDict_Pop((PyObject *)self, key, value);
-    if (status == 1 && node != NULL) {
+    if (status == 1) {
         odict_delete_node(self, node);
     }
     return status;
@@ -561,7 +564,7 @@ OrderedDict_pop_impl(OrderedDictObject *self, PyObject *key,
     OrderedDictNode *node = odict_find_node(self, key);
     PyObject *value = NULL;
     if (node != NULL) {
-        if (odict_pop_node(self, node, key, &value) == 0) {
+        if (odict_pop_query(self, node, key, &value) == 0) {
             odict_key_error(key);
         }
     }
@@ -606,11 +609,18 @@ odict_pop_node_known_hash(OrderedDictObject *self, OrderedDictNode *node)
 static PyObject *
 OrderedDict_popitem_impl(OrderedDictObject *self, int last)
 {
+    /* Allocate before selecting a node, since allocation can run GC. */
+    PyObject *result = PyTuple_New(2);
+    if (result == NULL) {
+        return NULL;
+    }
     if (odict_begin_mutation(self) < 0) {
+        Py_DECREF(result);
         return NULL;
     }
     if (ODICT_EMPTY(self)) {
         self->od_busy = 0;
+        Py_DECREF(result);
         PyErr_SetString(PyExc_KeyError, "dictionary is empty");
         return NULL;
     }
@@ -621,11 +631,11 @@ OrderedDict_popitem_impl(OrderedDictObject *self, int last)
     self->od_busy = 0;
     if (value == NULL) {
         Py_DECREF(key);
+        Py_DECREF(result);
         return NULL;
     }
-    PyObject *result = PyTuple_Pack(2, key, value);
-    Py_DECREF(key);
-    Py_DECREF(value);
+    PyTuple_SET_ITEM(result, 0, key);
+    PyTuple_SET_ITEM(result, 1, value);
     return result;
 }
 
@@ -635,9 +645,6 @@ OrderedDict_popitem_impl(OrderedDictObject *self, int last)
 PyDoc_STRVAR(odict_keys__doc__, "");
 
 static PyObject * odictkeys_new(PyObject *od, PyObject *Py_UNUSED(ignored));  /* forward */
-static int
-odict_setitem_hash(PyObject *od, PyObject *key, PyObject *value,
-                                    Py_hash_t hash); /* forward */
 
 /* values() */
 
@@ -886,12 +893,11 @@ odict_insert_relative_impl(OrderedDictObject *self, PyObject *anchor, PyObject *
         odict_key_error(key);
         return -1;
     }
-    if (PyErr_Occurred() || odict_insert_hash((PyObject *)self, key, value, hash) < 0) {
+    if (PyErr_Occurred()) {
         return -1;
     }
-    /* Resolve the position after the append, including when anchor was the tail. */
-    odict_relink_relative(self, self->od_last, position, after);
-    return 0;
+    OrderedDictNode *next = after ? position->next : position;
+    return odict_insert_hash(self, key, value, hash, next);
 }
 
 static PyObject *
@@ -1302,10 +1308,11 @@ static PyTypeObject OrderedDictType = {
     0,                                          /* tp_free */
 };
 
+/* The guard is held, key is absent, and next is live or NULL for append. */
 static int
-odict_insert_hash(PyObject *op, PyObject *key, PyObject *value, Py_hash_t hash)
+odict_insert_hash(OrderedDictObject *od, PyObject *key, PyObject *value,
+                  Py_hash_t hash, OrderedDictNode *next)
 {
-    OrderedDictObject *od = ODICT_CAST(op);
     if (odict_node_index_reserve(od) < 0) {
         return -1;
     }
@@ -1314,7 +1321,7 @@ odict_insert_hash(PyObject *op, PyObject *key, PyObject *value, Py_hash_t hash)
         PyErr_NoMemory();
         return -1;
     }
-    if (odict_dict_setitem_known_hash(op, key, value, hash) < 0) {
+    if (odict_dict_setitem_known_hash((PyObject *)od, key, value, hash) < 0) {
         PyMem_Free(node);
         return -1;
     }
@@ -1324,7 +1331,7 @@ odict_insert_hash(PyObject *op, PyObject *key, PyObject *value, Py_hash_t hash)
     od->od_fill += od->od_nodes[slot] == NULL;
     od->od_nodes[slot] = node;
     ++od->od_used;
-    odict_add_tail(od, node);
+    odict_insert_node_before(od, node, next);
     return 0;
 }
 
@@ -1334,7 +1341,7 @@ odict_setitem_hash(PyObject *op, PyObject *key, PyObject *value, Py_hash_t hash)
     if (odict_find_node_hash(ODICT_CAST(op), key, hash) != NULL) {
         return odict_dict_setitem_known_hash(op, key, value, hash);
     }
-    return PyErr_Occurred() ? -1 : odict_insert_hash(op, key, value, hash);
+    return PyErr_Occurred() ? -1 : odict_insert_hash(ODICT_CAST(op), key, value, hash, NULL);
 }
 
 static int
@@ -1359,7 +1366,13 @@ odict_delitem(PyObject *op, PyObject *key)
     }
     OrderedDictNode *node = odict_find_node(od, key);
     PyObject *value = NULL;
-    int result = PyErr_Occurred() ? -1 : odict_pop_node(od, node, key, &value);
+    int result;
+    if (node != NULL) {
+        result = odict_pop_query(od, node, key, &value);
+    }
+    else {
+        result = PyErr_Occurred() ? -1 : 0;
+    }
     if (result == 0) {
         odict_key_error(key);
         result = -1;
