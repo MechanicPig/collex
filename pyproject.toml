@@ -4,12 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "collex"
-version = "0.1.0"
+version = "0.1.1"
 description = "Collection types and utilities for Python"
 readme = "README.md"
 license-files = ["LICENSE.cpython"]
 requires-python = ">=3.15,<3.16"
 classifiers = ["Programming Language :: Python :: Implementation :: CPython"]
+
+[project.urls]
+Repository = "https://github.com/MechanicPig/collex"
 
 [dependency-groups]
 dev = ["pyright", "pytest", "ruff"]

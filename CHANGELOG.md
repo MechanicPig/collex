@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 - 2026-12-01
+
+- Add a link to the GitHub repository on the PyPI project page.
+
 ## 0.1.0 - 2026-12-01
 
 Initial release for CPython 3.15 with the GIL enabled. Wheels are available for Windows x86-64, Linux x86-64 and ARM64, and macOS Intel and Apple silicon.
