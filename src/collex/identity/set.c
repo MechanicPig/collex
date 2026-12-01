@@ -1476,12 +1476,6 @@ idset_or(PyObject *left, PyObject *right)
 }
 
 static PyObject *
-idset_reflected_operator(PyObject *self, PyObject *other)
-{
-    Py_RETURN_NOTIMPLEMENTED;
-}
-
-static PyObject *
 idset_ior(PyObject *left, PyObject *right)
 {
     if (!idset_accepts_operands(left, right)) {
@@ -1549,11 +1543,7 @@ idset_ixor(PyObject *left, PyObject *right)
 
 static PyMethodDef idset_methods[] = {
     {"__class_getitem__", Py_GenericAlias, METH_O | METH_CLASS, NULL},
-    {"__rand__", idset_reflected_operator, METH_O | METH_COEXIST, NULL},
     {"__reduce__", idset_reduce, METH_NOARGS, NULL},
-    {"__ror__", idset_reflected_operator, METH_O | METH_COEXIST, NULL},
-    {"__rsub__", idset_reflected_operator, METH_O | METH_COEXIST, NULL},
-    {"__rxor__", idset_reflected_operator, METH_O | METH_COEXIST, NULL},
     {"__setstate__", idset_setstate, METH_O, NULL},
     {"__sizeof__", idset_sizeof, METH_NOARGS, "Size of the object and its table."},
     {"add", (PyCFunction)idset_add, METH_O, "Add an object by identity."},

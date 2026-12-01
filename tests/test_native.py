@@ -934,6 +934,35 @@ def test_identity_view_difference_cancels_before_hashing() -> None:
     assert b.keys() - [object()] == IdentitySet([key])
 
 
+def test_identity_views_keep_mixed_reflected_subtraction_and_xor() -> None:
+    key = tuple([1])
+    items = IdentityDict([(key, 2)]).items()
+    keys = IdentityDict([(key, 3)]).keys()
+    keys_difference = keys - items
+    items_difference = items - keys
+    assert type(keys_difference) is IdentitySet
+    assert next(iter(keys_difference)) is key
+    assert type(items_difference) is set
+    assert items_difference == {(key, 2)}
+
+    keys_xor = keys ^ items
+    assert type(keys_xor) is IdentitySet
+    assert key in keys_xor
+    assert set(keys_xor) == {key, (key, 2)}
+
+    reflected_items_difference = getattr(items, '__rsub__')(keys)
+    reflected_items_xor = getattr(items, '__rxor__')(keys)
+    assert type(reflected_items_difference) is type(reflected_items_xor) is set
+    assert reflected_items_difference == {key}
+    assert reflected_items_xor == {key, (key, 2)}
+    reflected_keys_difference = getattr(keys, '__rsub__')(items)
+    reflected_keys_xor = getattr(keys, '__rxor__')(items)
+    assert type(reflected_keys_difference) is type(reflected_keys_xor) is IdentitySet
+    assert set(reflected_keys_difference) == {(key, 2)}
+    assert key in reflected_keys_xor
+    assert set(reflected_keys_xor) == {key, (key, 2)}
+
+
 def test_ordered_adjacent_move_does_not_invalidate_iterator() -> None:
     mapping = OrderedDict(a=1, b=2, c=3, d=4)
     iterator = iter(mapping)

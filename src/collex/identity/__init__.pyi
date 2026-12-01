@@ -59,6 +59,7 @@ class IdentityDict[K, V](MutableMapping[K, V]):
     @classmethod
     def fromkeys(cls, keys: Iterable[K], value: V = None, /) -> Self: ...
     def __or__(self, other: dict[K, V] | frozendict[K, V] | IdentityDict[K, V], /) -> Self: ...
+    def __ror__(self, other: IdentityDict[K, V], /) -> IdentityDict[K, V]: ...
     def __ior__(self, other: _Source[K, V], /) -> Self: ...
 
 class IdentitySet[T](MutableSet[T]):
@@ -87,6 +88,11 @@ class IdentitySet[T](MutableSet[T]):
     def __or__[S](self, other: _SetOperand[S], /) -> IdentitySet[T | S]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
     def __sub__[S](self, other: _SetOperand[S], /) -> IdentitySet[T]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
     def __xor__[S](self, other: _SetOperand[S], /) -> IdentitySet[T | S]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    # Reflected slots accept an identity set on the left.
+    def __rand__[S](self, other: IdentitySet[S], /) -> IdentitySet[S]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __ror__[S](self, other: IdentitySet[S], /) -> IdentitySet[S | T]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __rsub__[S](self, other: IdentitySet[S], /) -> IdentitySet[S]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
+    def __rxor__[S](self, other: IdentitySet[S], /) -> IdentitySet[S | T]: ...  # pyright: ignore[reportIncompatibleMethodOverride]
     def __ior__(self, other: _SetOperand[T], /) -> Self: ...  # pyright: ignore[reportIncompatibleMethodOverride]
     def __iand__[S](self, other: _SetOperand[S], /) -> Self: ...  # pyright: ignore[reportIncompatibleMethodOverride]
     def __isub__[S](self, other: _SetOperand[S], /) -> Self: ...  # pyright: ignore[reportIncompatibleMethodOverride]

@@ -3,6 +3,7 @@ from collections.abc import Callable, Iterator, MutableSet
 from copy import copy
 from pickle import dumps, loads
 from sys import getsizeof
+from types import NotImplementedType
 from weakref import ref
 
 import pytest
@@ -152,12 +153,36 @@ def test_identity_set_declines_reflected_operators(
     right = IdentitySet([b])
     reflected = getattr(right, name)
     assert reflected(left) is NotImplemented
-    assert reflected(IdentitySet([a])) is NotImplemented
+    identity_left = IdentitySet([a, b])
+    assert reflected(identity_left) == binary(identity_left, right)
     with pytest.raises(TypeError):
         binary(left, right)
     with pytest.raises(TypeError):
         inplace(left, right)
     assert left == factory([a])
+
+
+def test_identity_set_reflected_dispatch_for_subclasses() -> None:
+    class Inherited(IdentitySet[object]):
+        pass
+
+    class Forward(IdentitySet[object]):
+        def __and__(self, other: object, /) -> NotImplementedType:  # pyright: ignore[reportIncompatibleMethodOverride]
+            return NotImplemented
+
+    marker = object()
+
+    class Reflected(IdentitySet[object]):
+        def __rand__[S](self, other: IdentitySet[S], /) -> IdentitySet[object]:  # pyright: ignore[reportIncompatibleMethodOverride]
+            return IdentitySet([marker])
+
+    key = object()
+    left, right = Forward([key]), Inherited([key])
+    result = operator.and_(left, right)
+    assert type(result) is IdentitySet
+    assert result == IdentitySet([key])
+    assert left.__and__(right) is NotImplemented
+    assert IdentitySet([key]) & Reflected([key]) == IdentitySet([marker])
 
 
 def test_identity_set_copy_and_pickle_support_self_membership() -> None:

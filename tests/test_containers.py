@@ -1,6 +1,7 @@
 import operator
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from types import NotImplementedType
 
 import pytest
 
@@ -114,10 +115,39 @@ def test_identity_dict_declines_reflected_union(
     values = IdentityDict({b: 2})
     reflected_union = getattr(values, '__ror__')
     assert reflected_union(left) is NotImplemented
-    assert reflected_union(IdentityDict(native)) is NotImplemented
     with pytest.raises(TypeError):
         _ = left | values  # pyright: ignore[reportOperatorIssue]
     assert list((values | native).items()) == [(b, 2), (a, 1)]
+
+
+def test_identity_dict_reflected_union_applies_right_values_last() -> None:
+    first, second = [1], [1]
+    left: IdentityDict[list[int], str] = IdentityDict([(first, 'old'), (second, 'also left')])
+    right: IdentityDict[list[int], str] = IdentityDict([(first, 'new')])
+    result = right.__ror__(left)
+    assert type(result) is IdentityDict
+    assert list(map(id, result)) == [id(first), id(second)]
+    assert list(result.values()) == ['new', 'also left']
+
+
+def test_identity_dict_reflected_dispatch_for_subclasses() -> None:
+    class Inherited(IdentityDict[str, int]):
+        pass
+
+    class Forward(IdentityDict[str, int]):
+        def __or__(self, other: object, /) -> NotImplementedType:  # pyright: ignore[reportIncompatibleMethodOverride]
+            return NotImplemented
+
+    class Reflected(IdentityDict[str, int]):
+        def __ror__(self, other: IdentityDict[str, int], /) -> IdentityDict[str, int]:
+            return IdentityDict(reflected=1)
+
+    left, right = Forward(a=1, b=2), Inherited(a=3)
+    result = operator.or_(left, right)
+    assert type(result) is Forward
+    assert list(result.items()) == [('a', 3), ('b', 2)]
+    assert left.__or__(right) is NotImplemented
+    assert (IdentityDict(a=1) | Reflected(a=2)) == IdentityDict(reflected=1)
 
 
 def test_dict_inplace_union_uses_native_key_equality() -> None:

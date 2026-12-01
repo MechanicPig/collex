@@ -971,12 +971,6 @@ iddict_or(PyObject *left, PyObject *right)
 }
 
 static PyObject *
-iddict_reflected_union(PyObject *self, PyObject *other)
-{
-    Py_RETURN_NOTIMPLEMENTED;
-}
-
-static PyObject *
 iddict_ior(PyObject *self, PyObject *other)
 {
     if (iddict_update_internal(self, other) < 0) {
@@ -1002,7 +996,6 @@ static PyMethodDef iddict_methods[] = {
     {"__reduce__", (PyCFunction)iddict_reduce, METH_NOARGS, NULL},
     {"__sizeof__", iddict_sizeof, METH_NOARGS, "Size of the object and its table in memory."},
     {"__reversed__", (PyCFunction)iddict_reversed, METH_NOARGS, NULL},
-    {"__ror__", iddict_reflected_union, METH_O | METH_COEXIST, NULL},
     {"clear", iddict_clear, METH_NOARGS, NULL},
     {"copy", iddict_copy, METH_NOARGS, NULL},
     {"fromkeys", (PyCFunction)(void(*)(void))iddict_fromkeys, METH_FASTCALL | METH_CLASS, NULL},
