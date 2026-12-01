@@ -1,5 +1,5 @@
 from collections.abc import ItemsView, Iterator, Sequence, Set as AbstractSet, ValuesView
-from typing import assert_type
+from typing import Any, assert_type
 
 from collex import (
     CaseFoldDict,
@@ -27,6 +27,9 @@ def test_type_inference() -> None:
     assert_type(mapping.keys() | {2}, set[str | int])
     assert_type(mapping.items() & {('first', 1)}, set[tuple[str, int]])
     assert_type(MappingProxy(mapping), MappingProxy[str, int])
+    assert_type(OrderedDict.fromkeys('ab'), OrderedDict[str, Any | None])
+    assert_type(OrderedDict.fromkeys(iterable='ab', value=None), OrderedDict[str, Any | None])
+    assert_type(OrderedDict.fromkeys(iterable='ab', value=1), OrderedDict[str, int])
 
     key: list[int] = []
     entries: list[tuple[list[int], str]] = [(key, 'first')]
