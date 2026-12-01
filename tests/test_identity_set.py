@@ -511,6 +511,45 @@ def test_native_symmetric_difference_skips_deleted_entries(
             assert {id(key) for key in left ^ right} == expected
 
 
+@pytest.mark.parametrize('operand', ['set', 'keys', 'iterable'])
+def test_identity_set_inplace_xor_matches_identity_model_through_growth(operand: str) -> None:
+    keys = [[0] for _ in range(512)]
+    values = IdentitySet(keys[:256])
+    before = getsizeof(values)
+    for key in keys[:255]:
+        values.remove(key)
+    assert getsizeof(values) == before
+
+    expected = {id(keys[255])}
+    for toggled in (keys[255:256], keys[255:256], keys[254:257], keys[::2], keys[1::2], keys[:12]):
+        alias = values
+        if operand == 'set':
+            values ^= IdentitySet(toggled)
+        elif operand == 'keys':
+            values ^= IdentityDict.fromkeys(toggled).keys()
+        else:
+            values.symmetric_difference_update(iter(toggled + toggled))
+        expected ^= set(map(id, toggled))
+        assert values is alias
+        assert set(map(id, values)) == expected
+    assert getsizeof(values) > before
+
+
+@pytest.mark.parametrize('operand', ['set', 'keys', 'iterable'])
+def test_identity_set_inplace_xor_grows_from_inline_storage(operand: str) -> None:
+    keys = [[0] for _ in range(8)]
+    values = IdentitySet(keys[:4])
+    before = getsizeof(values)
+    if operand == 'set':
+        values ^= IdentitySet(keys[4:])
+    elif operand == 'keys':
+        values ^= IdentityDict.fromkeys(keys[4:]).keys()
+    else:
+        values.symmetric_difference_update(key for key in keys[4:] * 2)
+    assert set(map(id, values)) == set(map(id, keys))
+    assert getsizeof(values) > before
+
+
 def test_identity_set_inplace_xor_consumes_reentrant_iterable_before_toggling() -> None:
     first, second, added = object(), object(), object()
     values = IdentitySet([first])

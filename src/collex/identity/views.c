@@ -491,35 +491,11 @@ static PyNumberMethods iddictitems_as_number = {
     .nb_xor = iddictitems_xor,
 };
 
-static PyObject *
-iddictkeys_and(PyObject *left, PyObject *right)
-{
-    return idsetlike_intersection(left, right);
-}
-
-static PyObject *
-iddictkeys_or(PyObject *left, PyObject *right)
-{
-    return idsetlike_union(left, right);
-}
-
-static PyObject *
-iddictkeys_sub(PyObject *left, PyObject *right)
-{
-    return idsetlike_difference(left, right);
-}
-
-static PyObject *
-iddictkeys_xor(PyObject *left, PyObject *right)
-{
-    return idsetlike_symmetric_difference(left, right);
-}
-
 static PyNumberMethods iddictkeys_as_number = {
-    .nb_and = iddictkeys_and,
-    .nb_or = iddictkeys_or,
-    .nb_subtract = iddictkeys_sub,
-    .nb_xor = iddictkeys_xor,
+    .nb_and = idsetlike_intersection,
+    .nb_or = idsetlike_union,
+    .nb_subtract = idsetlike_difference,
+    .nb_xor = idsetlike_symmetric_difference,
 };
 
 static PySequenceMethods iddictkeys_as_sequence = {
