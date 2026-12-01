@@ -10,6 +10,7 @@ typedef struct {
 } proxy_state;
 
 static struct PyModuleDef proxy_module;
+static PyTypeObject SequenceProxyType;
 static PyTypeObject SetProxyType;
 
 static int
@@ -161,6 +162,28 @@ sequenceproxy_index(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 }
 
 static PyObject *
+sequenceproxy_unwrap(PyObject *object)
+{
+    while (Py_IS_TYPE(object, &SequenceProxyType)) {
+        object = ((ProxyObject *)object)->wrapped;
+    }
+    return object;
+}
+
+/* The numeric slots also handle reflected operations on native sequences. */
+static PyObject *
+sequenceproxy_add(PyObject *left, PyObject *right)
+{
+    return PyNumber_Add(sequenceproxy_unwrap(left), sequenceproxy_unwrap(right));
+}
+
+static PyObject *
+sequenceproxy_mul(PyObject *left, PyObject *right)
+{
+    return PyNumber_Multiply(sequenceproxy_unwrap(left), sequenceproxy_unwrap(right));
+}
+
+static PyObject *
 setproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     PyObject *source = proxy_parse_arg(type, args, kwargs);
@@ -259,6 +282,11 @@ static PySequenceMethods sequenceproxy_as_sequence = {
     .sq_contains = proxy_contains,
 };
 
+static PyNumberMethods sequenceproxy_as_number = {
+    .nb_add = sequenceproxy_add,
+    .nb_multiply = sequenceproxy_mul,
+};
+
 static PySequenceMethods setproxy_as_sequence = {
     .sq_length = proxy_len,
     .sq_contains = proxy_contains,
@@ -277,6 +305,7 @@ static PyTypeObject SequenceProxyType = {
     .tp_basicsize = sizeof(ProxyObject),
     .tp_dealloc = proxy_dealloc,
     .tp_repr = proxy_repr,
+    .tp_as_number = &sequenceproxy_as_number,
     .tp_as_sequence = &sequenceproxy_as_sequence,
     .tp_as_mapping = &sequenceproxy_as_mapping,
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_SEQUENCE,

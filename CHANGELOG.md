@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Forward sequence concatenation (`+`) and repetition (`*`) through `SequenceProxy`, including reflected operations.
+
 ## 0.1.1 - 2026-12-01
 
 - Add a link to the GitHub repository on the PyPI project page.

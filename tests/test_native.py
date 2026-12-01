@@ -4,7 +4,7 @@ import weakref
 from collections.abc import Iterator, Mapping, Reversible, Sequence, Set
 from copy import copy, deepcopy
 from ctypes import c_ssize_t, py_object, pythonapi
-from operator import length_hint
+from operator import iadd, imul, length_hint
 from types import MappingProxyType
 from typing import cast
 
@@ -785,6 +785,31 @@ def test_sequence_proxy_keeps_live_read_only_sequence() -> None:
     assert proxy.index(2, 2) == 2
     assert 3 in proxy
     assert not hasattr(proxy, 'append')
+
+
+def test_sequence_proxy_forwards_concatenation_and_repetition() -> None:
+    class Count:
+        def __index__(self) -> int:
+            return 2
+
+    source = [1]
+    proxy = SequenceProxy(source)
+    assert proxy + [] == [1]
+    assert [0] + proxy == [0, 1]
+    assert proxy + SequenceProxy(SequenceProxy([2])) == [1, 2]
+    assert proxy * 1 == [1]
+    assert proxy * Count() == Count() * proxy == [1, 1]
+    assert iadd(proxy, [2]) == [1, 2]
+    assert imul(proxy, 2) == [1, 1]
+    assert source == [1]
+
+    assert SequenceProxy((1,)) + (2,) == (1, 2)
+    assert 'ab' + SequenceProxy('cd') == 'abcd'
+    assert SequenceProxy('ab') * 2 == 'abab'
+    with pytest.raises(TypeError):
+        _ = proxy + (2,)
+    with pytest.raises(TypeError):
+        _ = SequenceProxy(range(2)) * 2
 
 
 def test_sequence_proxy_matches_sequence_patterns() -> None:
