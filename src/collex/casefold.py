@@ -25,8 +25,8 @@ else:
 
 _MISSING = sentinel('_MISSING')
 
-type _Item[T] = tuple[str, T]
-type _UpdateSource[T] = SupportsKeysAndGetItem[str, T] | Iterable[_Item[T]]
+type _Item[VT] = tuple[str, VT]
+type _UpdateSource[VT] = SupportsKeysAndGetItem[str, VT] | Iterable[_Item[VT]]
 type _SetStorage = set[str] | frozenset[str] | KeysView[str]
 type _MappingStorage[VT] = dict[str, VT] | frozendict[str, VT]
 
@@ -397,15 +397,17 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT, dict[str, VT]], MutableMapping[str, 
             self[key] = value
 
     @overload
-    def setdefault[T](
-        self: CaseFoldDict[T | None], key: str, default: None = None, /
-    ) -> T | None: ...
+    def setdefault[VT2](
+        self: CaseFoldDict[VT2 | None], key: str, default: None = None, /
+    ) -> VT2 | None: ...
 
     @overload
     def setdefault(self, key: str, default: VT, /) -> VT: ...
 
-    def setdefault[T](self: CaseFoldDict[T], key: str, default: T | None = None, /) -> T | None:
-        return self._data.setdefault(_fold(key), cast(T, default))
+    def setdefault[VT2](
+        self: CaseFoldDict[VT2], key: str, default: VT2 | None = None, /
+    ) -> VT2 | None:
+        return self._data.setdefault(_fold(key), cast(VT2, default))
 
     @overload
     def pop(self, key: str, /) -> VT: ...
