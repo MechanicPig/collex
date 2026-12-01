@@ -296,16 +296,35 @@ def ordered_mutation_workloads(size: int, number: int, rounds: int) -> dict[str,
     return results
 
 
+def ordered_merge_workloads(size: int) -> dict[str, Callable[[], object]]:
+    pairs = [(i, i) for i in range(size)]
+    source = dict(pairs)
+    from_pairs = OrderedDict(pairs)
+    from_dict = OrderedDict(source)
+    return {
+        'ordered.construct_pairs': lambda: OrderedDict(pairs),
+        'ordered.construct_dict': lambda: OrderedDict(source),
+        'ordered.update_pairs': lambda: from_pairs.update(pairs),
+        'ordered.update_dict': lambda: from_dict.update(source),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--size', action='append', type=int, help='workload size, repeatable')
     parser.add_argument('--number', default=100, type=int)
     parser.add_argument('--rounds', default=5, type=int)
-    parser.add_argument(
+    suites = parser.add_mutually_exclusive_group()
+    suites.add_argument(
         '--ordered-mutations', action='store_true', help='run only the OrderedDict mutation suite'
     )
+    suites.add_argument(
+        '--ordered-merge', action='store_true', help='run only the OrderedDict merge suite'
+    )
     args = parser.parse_args()
-    sizes = args.size or [100, 1000, 10_000, 100_000]
+    sizes = args.size or (
+        [100, 1000, 10_000] if args.ordered_merge else [100, 1000, 10_000, 100_000]
+    )
     if min(*sizes, args.number, args.rounds) < 1:
         parser.error('size, number, and rounds must be positive')
     results = {}
@@ -315,15 +334,17 @@ def main() -> None:
                 'operations': ordered_mutation_workloads(size, args.number, args.rounds)
             }
             continue
-        operations, storage = workloads(size)
-        results[size] = {
-            'storage_bytes': storage,
-            'operations': {
-                name: measure(operation, args.number, args.rounds)
-                for name, operation in operations.items()
-            }
-            | inplace_xor_workloads(size, args.number, args.rounds),
+        if args.ordered_merge:
+            operations, storage = ordered_merge_workloads(size), {}
+        else:
+            operations, storage = workloads(size)
+        measured = {
+            name: measure(operation, args.number, args.rounds)
+            for name, operation in operations.items()
         }
+        if not args.ordered_merge:
+            measured.update(inplace_xor_workloads(size, args.number, args.rounds))
+        results[size] = {'storage_bytes': storage, 'operations': measured}
     print(
         json.dumps(
             {

@@ -2,6 +2,27 @@
 
 Run `uv run python benchmarks/containers.py` in each build. By default the benchmark uses 100, 1,000, 10,000, and 100,000 objects, 100 calls per round, and the fastest of five rounds. Pass `--size` repeatedly to select sizes. Peak allocations are measured separately with `tracemalloc` during one call. Shallow storage is measured with `sys.getsizeof()` on populated containers and includes their owned table allocations. Shared keys, values, and allocator overhead beyond `getsizeof()` are excluded.
 
+## OrderedDict merge from exact pairs
+
+Compared `116fd36` and `9f00acd` with CPython 3.15.2, GCC 15.2.0 with `-O2 -Werror`, and one pinned logical CPU under Linux x86-64 WSL2. Address randomization was disabled. Run `uv run python benchmarks/containers.py --ordered-merge --number 100 --rounds 5`. Construction starts with a prebuilt list of two-element tuples or exact dict. Update replaces values in an already populated OrderedDict using the same source. Four paired runs alternate which build goes first. Each sample is the fastest of five rounds of 100 calls.
+
+| Entries | Workload | Before, four samples (ns) | After, four samples (ns) | Median (ns) | Peak bytes |
+| ---: | --- | --- | --- | ---: | ---: |
+| 100 | Construct from tuples | 4,977 / 4,897 / 5,077 / 5,164 | 3,214 / 3,233 / 3,208 / 3,225 | 5,027.0 to 3,219.5 | 11,859 |
+| 100 | Construct from dict | 6,288 / 5,998 / 6,011 / 6,206 | 4,182 / 4,178 / 4,223 / 4,151 | 6,108.5 to 4,180.0 | 12,568 |
+| 100 | Update from tuples | 3,464 / 3,315 / 3,458 / 3,312 | 1,529 / 1,583 / 1,459 / 1,597 | 3,386.5 to 1,556.0 | 91 |
+| 100 | Update from dict | 4,119 / 4,198 / 4,249 / 4,289 | 2,506 / 2,464 / 2,414 / 2,511 | 4,223.5 to 2,485.0 | 800 |
+| 1,000 | Construct from tuples | 48,606 / 47,287 / 47,677 / 49,560 | 28,712 / 29,378 / 29,616 / 29,663 | 48,141.5 to 29,497.0 | 93,811 |
+| 1,000 | Construct from dict | 60,380 / 61,057 / 60,736 / 59,462 | 40,645 / 41,027 / 41,230 / 41,423 | 60,558.0 to 41,128.5 | 101,720 |
+| 1,000 | Update from tuples | 32,762 / 35,642 / 33,171 / 32,378 | 14,158 / 14,486 / 14,372 / 14,747 | 32,966.5 to 14,429.0 | 91 |
+| 1,000 | Update from dict | 45,390 / 44,760 / 44,512 / 44,675 | 25,427 / 25,706 / 26,813 / 26,014 | 44,717.5 to 25,860.0 | 8,000 |
+| 10,000 | Construct from tuples | 717,722 / 719,044 / 737,797 / 737,290 | 537,140 / 563,985 / 527,174 / 529,945 | 728,167.0 to 533,542.5 | 950,523 |
+| 10,000 | Construct from dict | 685,581 / 652,563 / 665,600 / 648,897 | 468,852 / 497,353 / 475,170 / 479,583 | 659,081.5 to 477,376.5 | 1,542,432 |
+| 10,000 | Update from tuples | 334,192 / 344,831 / 332,656 / 335,955 | 160,849 / 172,747 / 153,551 / 158,824 | 335,073.5 to 159,836.5 | 91 |
+| 10,000 | Update from dict | 505,394 / 507,445 / 492,896 / 500,616 | 323,448 / 327,299 / 314,136 / 318,607 | 503,005.0 to 321,027.5 | 592,000 |
+
+All four workloads had lower median times at each tested size. Traced peaks matched in these runs. Exact dict inputs still take an items snapshot. The fast path consumes its two-element tuples directly while continuing to dispatch the receiver's setter.
+
 ## OrderedDict deletion misses, relative insertion, and popitem
 
 Compared `07b3bb2` and `a5f0894` on the same CPython 3.15.2 interpreter, GCC 15.2.0 with `-O2 -Werror`, and one pinned logical CPU under Linux x86-64 WSL2. The standard suite ran three alternating pairs using `--ordered-mutations --size 100 --size 1000 --number 100 --rounds 7` with address randomization disabled. At 100 background keys, deletion misses went from 181 to 152 ns for a distinct target hash and from 957 to 556 ns when eight keys shared its hash. The 1,000-key batches varied more across processes.
