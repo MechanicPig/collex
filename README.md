@@ -65,13 +65,59 @@ security isolation.** Pass a suitable copy or snapshot across trust boundaries.
 
 See the [public API and complexity reference](docs/api.md) for operation semantics.
 
+## Benchmarks
+
+collex 0.1.1 on CPython 3.15.2, Linux x86-64 under WSL2, AMD Ryzen 7 8840HX,
+with GCC 15.2.0. Both implementations receive the same prebuilt objects.
+Identity containers use object identity, while `dict` and `set` use equality.
+
+### Time per call at 10,000 entries
+
+Each value is the mean time per call in the fastest of five rounds of 30 calls.
+Iteration measures materializing the corresponding iterator into a list.
+
+| collex type | Standard-library reference | Operation | Reference | collex |
+| --- | --- | --- | ---: | ---: |
+| `IdentityDict` | `dict` | Construct from pairs | 139 µs | 814 µs |
+| `IdentityDict` | `dict` | Key lookup | 28 ns | 47 ns |
+| `IdentityDict` | `dict` | Iterate items | 134 µs | 355 µs |
+| `IdentitySet` | `set` | Construct from a list | 122 µs | 342 µs |
+| `IdentitySet` | `set` | Membership test | 32 ns | 31 ns |
+| `IdentitySet` | `set` | Iterate members | 41 µs | 118 µs |
+| `OrderedDict` | `collections.OrderedDict` | Construct from pairs | 459 µs | 753 µs |
+| `OrderedDict` | `collections.OrderedDict` | Move key to front and back | 76 ns | 128 ns |
+| `OrderedDict` | `collections.OrderedDict` | Iterate keys | 91 µs | 127 µs |
+
+### Shallow storage in bytes
+
+`sys.getsizeof()` measures each populated container and excludes referenced keys
+and values.
+
+| Container | 1,000 entries | 10,000 entries | 100,000 entries |
+| --- | ---: | ---: | ---: |
+| `dict` | 36,952 | 294,992 | 5,242,960 |
+| `IdentityDict` | 26,016 | 207,600 | 3,844,848 |
+| `set` | 32,984 | 524,504 | 4,194,520 |
+| `IdentitySet` | 16,528 | 262,288 | 2,097,296 |
+| `collections.OrderedDict` | 85,400 | 746,128 | 10,540,176 |
+| `collex.OrderedDict` | 85,416 | 877,216 | 10,540,192 |
+
+Run the benchmark from the source tree.
+
+```sh
+uv run python benchmarks/containers.py --size 1000 --size 10000 --size 100000 --number 30 --rounds 5
+```
+
+See the [benchmark notes](docs/benchmarks.md) for additional workloads and historical results.
+
+## Development
+
 To build from source, install a C compiler compatible with your CPython distribution.
 For local development, run `uv sync --frozen` and `uv run pytest`. The editable
 install keeps compiled extensions under `build/`. After changing C sources or
 adding package files, rerun `uv sync --frozen --reinstall-package collex`.
 
 Build a wheel and source distribution with `uv build --out-dir build/dist`.
-Run the [container benchmarks](docs/benchmarks.md) with `uv run python benchmarks/containers.py`.
 Linux CI also runs the tests on CPython debug and against native extensions
 built with ASan and UBSan.
 See [native safety and validation](docs/native-safety.md) for the assumptions
