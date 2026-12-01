@@ -66,6 +66,8 @@ def test_type_inference() -> None:
     assert_type(['first'] + sequence, Sequence[int | str])
     assert_type(sequence * 2, Sequence[int])
     assert_type(2 * sequence, Sequence[int])
+    assert_type(sequence < [2, 3], bool)
+    assert_type([1] <= sequence, bool)
 
     proxy = SetProxy({1, 2})
     assert_type(proxy & {1, 3}, AbstractSet[int])

@@ -34,6 +34,6 @@ Construction and update from a native keys view into an unused set table reserve
 | `SetProxy` | `\|`, `&`, `-`, `^` | `\|=`, `&=`, `-=`, `^=` |
 | `MappingProxy` | `\|` | `\|=` |
 
-Binary operators unwrap proxy operands of the corresponding type in either direction and return the backing operation's result. The rejected assignments raise `TypeError`. `SequenceProxy` also delegates indexing and search methods and uses object identity for equality. `SetProxy` delegates comparisons and unwraps the other operand for `isdisjoint()`. `MappingProxy` is the standard library's `types.MappingProxyType`.
+Binary operators unwrap proxy operands of the corresponding type in either direction and return the backing operation's result. The rejected assignments raise `TypeError`. `SequenceProxy` and `SetProxy` delegate comparisons with the same unwrapping. `SequenceProxy` also delegates indexing, search methods, and hashing. For example, a proxy over a hashable tuple has the same hash as the tuple, and hashing a proxy over a list raises `TypeError`. `SetProxy` unwraps the other operand for `isdisjoint()`. `MappingProxy` is the standard library's `types.MappingProxyType`.
 
 The wrappers share references to the source and its contents. They provide no security isolation. A delegated operation or iterator can expose objects held by the backing container.

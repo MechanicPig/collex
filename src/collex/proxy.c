@@ -170,6 +170,18 @@ sequenceproxy_unwrap(PyObject *object)
     return object;
 }
 
+static PyObject *
+sequenceproxy_richcompare(PyObject *self, PyObject *other, int op)
+{
+    return PyObject_RichCompare(sequenceproxy_unwrap(self), sequenceproxy_unwrap(other), op);
+}
+
+static Py_hash_t
+sequenceproxy_hash(PyObject *self)
+{
+    return PyObject_Hash(sequenceproxy_unwrap(self));
+}
+
 /* The numeric slots also handle reflected operations on native sequences. */
 static PyObject *
 sequenceproxy_add(PyObject *left, PyObject *right)
@@ -355,10 +367,12 @@ static PyTypeObject SequenceProxyType = {
     .tp_as_number = &sequenceproxy_as_number,
     .tp_as_sequence = &sequenceproxy_as_sequence,
     .tp_as_mapping = &sequenceproxy_as_mapping,
+    .tp_hash = sequenceproxy_hash,
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_SEQUENCE,
     .tp_doc = "Live read-only view of a sequence.",
     .tp_traverse = proxy_traverse,
     .tp_clear = proxy_clear,
+    .tp_richcompare = sequenceproxy_richcompare,
     .tp_iter = proxy_iter,
     .tp_methods = sequenceproxy_methods,
     .tp_new = sequenceproxy_new,

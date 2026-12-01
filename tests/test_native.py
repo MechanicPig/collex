@@ -814,6 +814,44 @@ def test_sequence_proxy_forwards_concatenation_and_repetition() -> None:
         _ = SequenceProxy(range(2)) * 2
 
 
+@pytest.mark.parametrize(
+    ('source', 'equal', 'larger'),
+    [([1], [1], [1, 2]), ((1,), (1,), (1, 2))],
+)
+def test_sequence_proxy_delegates_all_comparisons(
+    source: Sequence[int], equal: Sequence[int], larger: Sequence[int]
+) -> None:
+    proxy = SequenceProxy(SequenceProxy(source))
+    assert proxy == equal
+    assert equal == proxy
+    assert proxy == SequenceProxy(equal)
+    assert proxy != larger
+    assert larger != proxy
+    assert proxy < SequenceProxy(larger)
+    assert proxy <= equal
+    assert larger > proxy
+    assert proxy >= equal
+
+
+def test_sequence_proxy_preserves_backing_comparison_and_hash_rules() -> None:
+    source = (1,)
+    tuple_proxy = SequenceProxy(source)
+    list_source = [1]
+    list_proxy = SequenceProxy(list_source)
+
+    assert tuple_proxy != list_proxy
+    with pytest.raises(TypeError):
+        _ = tuple_proxy < list_proxy
+    assert hash(tuple_proxy) == hash(source)
+    mapping: dict[object, str] = {source: 'value'}
+    assert mapping[tuple_proxy] == 'value'
+    with pytest.raises(TypeError, match='unhashable'):
+        hash(list_proxy)
+
+    list_source.append(2)
+    assert list_proxy == [1, 2]
+
+
 def test_sequence_proxy_matches_sequence_patterns() -> None:
     match SequenceProxy([1, 2, 3]):
         case [1, *tail]:
