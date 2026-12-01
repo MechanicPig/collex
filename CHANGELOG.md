@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Forward sequence concatenation (`+`) and repetition (`*`) through `SequenceProxy`, including reflected operations.
+- Forward sequence concatenation (`+`) and repetition (`*`) through `SequenceProxy`, including reflected operations. Reject `+=` and `*=` on the proxy.
 
 ## 0.1.1 - 2026-12-01
 

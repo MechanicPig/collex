@@ -799,8 +799,10 @@ def test_sequence_proxy_forwards_concatenation_and_repetition() -> None:
     assert proxy + SequenceProxy(SequenceProxy([2])) == [1, 2]
     assert proxy * 1 == [1]
     assert proxy * Count() == Count() * proxy == [1, 1]
-    assert iadd(proxy, [2]) == [1, 2]
-    assert imul(proxy, 2) == [1, 1]
+    with pytest.raises(TypeError, match=r"use '\+' instead"):
+        iadd(proxy, [2])
+    with pytest.raises(TypeError, match=r"use '\*' instead"):
+        imul(proxy, 2)
     assert source == [1]
 
     assert SequenceProxy((1,)) + (2,) == (1, 2)

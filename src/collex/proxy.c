@@ -184,6 +184,20 @@ sequenceproxy_mul(PyObject *left, PyObject *right)
 }
 
 static PyObject *
+sequenceproxy_iadd(PyObject *self, PyObject *Py_UNUSED(other))
+{
+    return PyErr_Format(PyExc_TypeError,
+        "'+=' is not supported by %s; use '+' instead", Py_TYPE(self)->tp_name);
+}
+
+static PyObject *
+sequenceproxy_imul(PyObject *self, PyObject *Py_UNUSED(other))
+{
+    return PyErr_Format(PyExc_TypeError,
+        "'*=' is not supported by %s; use '*' instead", Py_TYPE(self)->tp_name);
+}
+
+static PyObject *
 setproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
     PyObject *source = proxy_parse_arg(type, args, kwargs);
@@ -285,6 +299,8 @@ static PySequenceMethods sequenceproxy_as_sequence = {
 static PyNumberMethods sequenceproxy_as_number = {
     .nb_add = sequenceproxy_add,
     .nb_multiply = sequenceproxy_mul,
+    .nb_inplace_add = sequenceproxy_iadd,
+    .nb_inplace_multiply = sequenceproxy_imul,
 };
 
 static PySequenceMethods setproxy_as_sequence = {
