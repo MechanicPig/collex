@@ -302,7 +302,7 @@ iddict_pop_at(IdentityDictObject *self, Py_ssize_t slot)
 }
 
 static int
-iddict_discard_internal(IdentityDictObject *self, PyObject *key)
+iddict_discard_key(IdentityDictObject *self, PyObject *key)
 {
     if (self->ma_used != 0) {
         Py_ssize_t slot = iddict_find_slot(self, key);
@@ -317,7 +317,7 @@ iddict_discard_internal(IdentityDictObject *self, PyObject *key)
 static int
 iddict_remove(IdentityDictObject *self, PyObject *key)
 {
-    if (iddict_discard_internal(self, key)) {
+    if (iddict_discard_key(self, key)) {
         return 0;
     }
     iddict_key_error(key);

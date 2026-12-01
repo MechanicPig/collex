@@ -182,7 +182,7 @@ idset_add_hashed(IdentitySetObject *self, PyObject *key, Py_hash_t hash)
 }
 
 static int
-idset_add_internal(IdentitySetObject *self, PyObject *key)
+idset_add_key(IdentitySetObject *self, PyObject *key)
 {
     return idset_add_hashed(self, key, Py_HashPointer(key));
 }
@@ -232,15 +232,15 @@ idset_discard_hashed(IdentitySetObject *self, PyObject *key, Py_hash_t hash)
 }
 
 static int
-idset_discard_internal(IdentitySetObject *self, PyObject *key)
+idset_discard_key(IdentitySetObject *self, PyObject *key)
 {
     return idset_discard_hashed(self, key, Py_HashPointer(key));
 }
 
 static int
-idset_remove_internal(IdentitySetObject *self, PyObject *key)
+idset_remove_key(IdentitySetObject *self, PyObject *key)
 {
-    if (idset_discard_internal(self, key)) {
+    if (idset_discard_key(self, key)) {
         return 0;
     }
     PyObject *args = PyTuple_Pack(1, key);
@@ -252,7 +252,7 @@ idset_remove_internal(IdentitySetObject *self, PyObject *key)
 }
 
 static PyObject *
-idset_pop_internal(IdentitySetObject *self)
+idset_pop_impl(IdentitySetObject *self)
 {
     if (self->used == 0) {
         PyErr_SetString(PyExc_KeyError, "pop from an empty set");
@@ -300,7 +300,7 @@ idset_merge(IdentitySetObject *dest, IdentitySetObject *source)
     Py_ssize_t pos = 0;
     PyObject **slot;
     while ((slot = idset_next(source, &pos)) != NULL) {
-        if (idset_add_internal(dest, *slot) < 0) {
+        if (idset_add_key(dest, *slot) < 0) {
             return -1;
         }
     }
@@ -549,7 +549,7 @@ idsetlike_add_matching(IdentitySetObject *result, PyObject *source,
         while ((slot = idset_next(set, &pos)) != NULL) {
             PyObject *key = *slot;
             if (iddict_contains_key(mapping, key) == include_matches &&
-                idset_add_internal(result, key) < 0) {
+                idset_add_key(result, key) < 0) {
                 return -1;
             }
         }
@@ -567,7 +567,7 @@ idsetlike_add_matching(IdentitySetObject *result, PyObject *source,
             PyObject *key = entry->me_key;
             int found = other_is_set ? idset_contains(other, key) :
                                        iddict_contains_key(mapping, key);
-            if (found == include_matches && idset_add_internal(result, key) < 0) {
+            if (found == include_matches && idset_add_key(result, key) < 0) {
                 return -1;
             }
         }
@@ -653,7 +653,7 @@ idsetlike_intersection(PyObject *container, PyObject *iterable)
     while ((status = PyIter_NextItem(it, &key)) > 0) {
         int found = container_is_set ? idset_contains(container, key) :
                                        iddict_contains_key(mapping, key);
-        status = found ? idset_add_internal(result, key) : 0;
+        status = found ? idset_add_key(result, key) : 0;
         Py_DECREF(key);
         if (status < 0 || (found && result->used >= idsetlike_size(container))) {
             break;
@@ -866,7 +866,7 @@ idset_update_internal(IdentitySetObject *self, PyObject *iterable)
         Py_ssize_t pos = 0;
         const IdentityDictEntry *entry;
         while ((entry = iddict_next(keys, &pos)) != NULL) {
-            if (idset_add_internal(self, entry->me_key) < 0) {
+            if (idset_add_key(self, entry->me_key) < 0) {
                 return -1;
             }
         }
@@ -879,7 +879,7 @@ idset_update_internal(IdentitySetObject *self, PyObject *iterable)
     PyObject *key;
     int status;
     while ((status = PyIter_NextItem(it, &key)) > 0) {
-        status = idset_add_internal(self, key);
+        status = idset_add_key(self, key);
         Py_DECREF(key);
         if (status < 0) {
             break;
@@ -890,7 +890,7 @@ idset_update_internal(IdentitySetObject *self, PyObject *iterable)
 }
 
 static int
-idset_update_multi_impl(IdentitySetObject *self, PyObject *const *args, Py_ssize_t nargs)
+idset_update_multi(IdentitySetObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
     for (Py_ssize_t i = 0; i < nargs; ++i) {
         if (idset_update_internal(self, args[i]) < 0) {
@@ -901,7 +901,7 @@ idset_update_multi_impl(IdentitySetObject *self, PyObject *const *args, Py_ssize
 }
 
 static IdentitySetObject *
-idset_intersection_multi_impl(IdentitySetObject *self, PyObject *const *args, Py_ssize_t nargs)
+idset_intersection_multi(IdentitySetObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
     if (nargs == 0) {
         return idset_copy_internal(self);
@@ -950,7 +950,7 @@ idset_difference_update_internal(IdentitySetObject *self, PyObject *other)
             Py_ssize_t pos = 0;
             PyObject **slot;
             while ((slot = idset_next(set, &pos)) != NULL) {
-                idset_discard_internal(self, *slot);
+                idset_discard_key(self, *slot);
             }
         }
         else {
@@ -958,7 +958,7 @@ idset_difference_update_internal(IdentitySetObject *self, PyObject *other)
             Py_ssize_t pos = 0;
             const IdentityDictEntry *entry;
             while ((entry = iddict_next(keys, &pos)) != NULL) {
-                idset_discard_internal(self, entry->me_key);
+                idset_discard_key(self, entry->me_key);
             }
         }
     }
@@ -970,7 +970,7 @@ idset_difference_update_internal(IdentitySetObject *self, PyObject *other)
         PyObject *key;
         int status;
         while ((status = PyIter_NextItem(it, &key)) > 0) {
-            idset_discard_internal(self, key);
+            idset_discard_key(self, key);
             Py_DECREF(key);
         }
         Py_DECREF(it);
@@ -985,7 +985,7 @@ idset_difference_update_internal(IdentitySetObject *self, PyObject *other)
 }
 
 static int
-idset_difference_update_multi_impl(IdentitySetObject *self, PyObject *const *args, Py_ssize_t nargs)
+idset_difference_update_multi(IdentitySetObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
     for (Py_ssize_t i = 0; i < nargs; ++i) {
         if (idset_difference_update_internal(self, args[i]) < 0) {
@@ -1316,7 +1316,7 @@ idset_init(PyObject *op, PyObject *args, PyObject *kwargs)
 static PyObject *
 idset_add(IdentitySetObject *self, PyObject *key)
 {
-    if (idset_add_internal(self, key) < 0) {
+    if (idset_add_key(self, key) < 0) {
         return NULL;
     }
     Py_RETURN_NONE;
@@ -1325,14 +1325,14 @@ idset_add(IdentitySetObject *self, PyObject *key)
 static PyObject *
 idset_discard(IdentitySetObject *self, PyObject *key)
 {
-    idset_discard_internal(self, key);
+    idset_discard_key(self, key);
     Py_RETURN_NONE;
 }
 
 static PyObject *
 idset_remove(IdentitySetObject *self, PyObject *key)
 {
-    if (idset_remove_internal(self, key) < 0) {
+    if (idset_remove_key(self, key) < 0) {
         return NULL;
     }
     Py_RETURN_NONE;
@@ -1348,7 +1348,7 @@ idset_clear(IdentitySetObject *self, PyObject *Py_UNUSED(ignored))
 static PyObject *
 idset_pop(IdentitySetObject *self, PyObject *Py_UNUSED(ignored))
 {
-    return idset_pop_internal(self);
+    return idset_pop_impl(self);
 }
 
 static PyObject *
@@ -1360,7 +1360,7 @@ idset_copy(IdentitySetObject *self, PyObject *Py_UNUSED(ignored))
 static PyObject *
 idset_update(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
-    if (idset_update_multi_impl((IdentitySetObject *)self, args, nargs) < 0) {
+    if (idset_update_multi((IdentitySetObject *)self, args, nargs) < 0) {
         return NULL;
     }
     Py_RETURN_NONE;
@@ -1409,23 +1409,23 @@ static PyObject *
 idset_union(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
     IdentitySetObject *result = idset_copy_internal((IdentitySetObject *)self);
-    if (result != NULL && idset_update_multi_impl(result, args, nargs) < 0) {
+    if (result != NULL && idset_update_multi(result, args, nargs) < 0) {
         Py_CLEAR(result);
     }
     return (PyObject *)result;
 }
 
 static PyObject *
-idset_intersection_multi(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
+idset_intersection(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
-    return (PyObject *)idset_intersection_multi_impl((IdentitySetObject *)self, args, nargs);
+    return (PyObject *)idset_intersection_multi((IdentitySetObject *)self, args, nargs);
 }
 
 static PyObject *
-idset_intersection_update_multi(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
+idset_intersection_update(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
     IdentitySetObject *set = (IdentitySetObject *)self;
-    if (idset_finish_update(set, idset_intersection_multi_impl(set, args, nargs)) < 0) {
+    if (idset_finish_update(set, idset_intersection_multi(set, args, nargs)) < 0) {
         return NULL;
     }
     Py_RETURN_NONE;
@@ -1438,7 +1438,7 @@ idset_difference(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
         return idsetlike_difference(self, args[0]);
     }
     IdentitySetObject *result = idset_copy_internal((IdentitySetObject *)self);
-    if (result != NULL && idset_difference_update_multi_impl(result, args, nargs) < 0) {
+    if (result != NULL && idset_difference_update_multi(result, args, nargs) < 0) {
         Py_CLEAR(result);
     }
     return (PyObject *)result;
@@ -1447,7 +1447,7 @@ idset_difference(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 static PyObject *
 idset_difference_update(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
-    if (idset_difference_update_multi_impl((IdentitySetObject *)self, args, nargs) < 0) {
+    if (idset_difference_update_multi((IdentitySetObject *)self, args, nargs) < 0) {
         return NULL;
     }
     Py_RETURN_NONE;
@@ -1553,8 +1553,8 @@ static PyMethodDef idset_methods[] = {
     {"difference_update", (PyCFunction)(void(*)(void))idset_difference_update, METH_FASTCALL,
      "Remove objects present in any of the given iterables."},
     {"discard", (PyCFunction)idset_discard, METH_O, "Remove an object if present."},
-    {"intersection", (PyCFunction)(void(*)(void))idset_intersection_multi, METH_FASTCALL, "Return the intersection."},
-    {"intersection_update", (PyCFunction)(void(*)(void))idset_intersection_update_multi, METH_FASTCALL,
+    {"intersection", (PyCFunction)(void(*)(void))idset_intersection, METH_FASTCALL, "Return the intersection."},
+    {"intersection_update", (PyCFunction)(void(*)(void))idset_intersection_update, METH_FASTCALL,
      "Keep objects present in all of the given iterables."},
     {"isdisjoint", (PyCFunction)idsetlike_isdisjoint, METH_O, "Test whether the sets have no common objects."},
     {"issubset", (PyCFunction)idset_issubset, METH_O, "Test whether all objects are present in another iterable."},

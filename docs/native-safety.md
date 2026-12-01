@@ -12,7 +12,17 @@ Returned symmetric differences between native identity operands allocate the res
 
 ## Maintaining the C extensions
 
-- Use CPython slot names, such as `or`, `ior`, `richcompare`, `iternext`, `traverse`, and `dealloc`. Named methods use the full public operation name. Prefixes identify the receiver or operands. Internally, `idsetlike_` covers `IdentitySet` and `IdentityDict.keys()`.
+### Function naming
+
+- Use CPython slot names for slot implementations and public method names for Python method adapters. Prefixes identify the receiver or operands. `idsetlike_` covers `IdentitySet` and `IdentityDict.keys()`.
+- Reserve `_impl` for method implementations separated from their argument-parsing or calling-convention adapters, following the Argument Clinic convention.
+- Use `_internal` only when an independent native operation needs to be distinguished from a corresponding Python method.
+- Prefer qualifiers such as `_key`, `_hashed`, `_slot`, `_node`, and `_multi` when they describe inputs, responsibilities, or preconditions.
+- Use plain names for ordinary helpers. C linkage expresses visibility. Avoid stacking a generic suffix after a qualifier that already describes the operation.
+- Preserve upstream CPython naming where it simplifies source synchronization.
+
+### Implementation conventions
+
 - Give distinct algorithms distinct entry points. Use flags for paths that share the same control flow. Keep argument parsing and slot acceptance rules near the Python adapters.
 - Document storage preconditions, ownership, failure returns, and callbacks where they affect callers. Keep the owner and its storage alive while borrowing table entries. Complete allocations that may run GC before taking borrowed pointers and publish replacement storage before releasing references that may run finalizers.
 - Match the C API signatures and return conventions at method and slot boundaries. Keep formatting edits local in files adapted from CPython.
