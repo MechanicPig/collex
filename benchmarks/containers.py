@@ -247,6 +247,7 @@ def measure_ordered_mutation(
 
 def ordered_mutation_workloads(size: int, number: int, rounds: int) -> dict[str, dict[str, int]]:
     regular = [(object(), 0) for _ in range(size)]
+    anchor = regular[size // 2][0]
     results: dict[str, dict[str, int]] = {}
     for collisions in (False, True):
         keys = [OrderedKey(i, 42 if collisions else i) for i in range(9)]
@@ -263,8 +264,25 @@ def ordered_mutation_workloads(size: int, number: int, rounds: int) -> dict[str,
         def delete(mapping: OrderedDict[object, int]) -> None:
             del mapping[query]
 
+        def delete_missing(mapping: OrderedDict[object, int]) -> None:
+            try:
+                del mapping[query]
+            except KeyError:
+                pass
+
+        def append(mapping: OrderedDict[object, int]) -> None:
+            mapping[query] = 1
+
+        def relative_insert_delete(mapping: OrderedDict[object, int]) -> None:
+            mapping.insert_before(anchor, query, 1)
+            del mapping[query]
+
         workloads = (
             ('delete', populated, delete),
+            ('delete_miss', absent, delete_missing),
+            ('append', absent, append),
+            ('relative_insert_delete', absent, relative_insert_delete),
+            ('relative_move', populated, lambda mapping: mapping.move_before(stored, anchor)),
             ('pop', populated, lambda mapping: mapping.pop(query)),
             ('popitem', populated, lambda mapping: mapping.popitem()),
             ('setdefault_hit', populated, lambda mapping: mapping.setdefault(query, 2)),

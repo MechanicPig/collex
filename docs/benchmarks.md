@@ -2,6 +2,27 @@
 
 Run `uv run python benchmarks/containers.py` in each build. By default the benchmark uses 100, 1,000, 10,000, and 100,000 objects, 100 calls per round, and the fastest of five rounds. Pass `--size` repeatedly to select sizes. Peak allocations are measured separately with `tracemalloc` during one call. Shallow storage is measured with `sys.getsizeof()` on populated containers and includes their owned table allocations. Shared keys, values, and allocator overhead beyond `getsizeof()` are excluded.
 
+## OrderedDict deletion misses, relative insertion, and popitem
+
+Compared `07b3bb2` and `a5f0894` on the same CPython 3.15.2 interpreter, GCC 15.2.0 with `-O2 -Werror`, and one pinned logical CPU under Linux x86-64 WSL2. The standard suite ran three alternating pairs using `--ordered-mutations --size 100 --size 1000 --number 100 --rounds 7` with address randomization disabled. At 100 background keys, deletion misses went from 181 to 152 ns for a distinct target hash and from 957 to 556 ns when eight keys shared its hash. The 1,000-key batches varied more across processes.
+
+The table reports a follow-up with both binaries in one process and identical keys, anchor, and insertion order. Each round used 16 prepared receivers and timed only the requested operation or pair. Values are medians of seven alternating pairs, taking each run's best of eleven rounds, in ns/call.
+
+| Operation | Target hash | 100 background keys | 1,000 background keys |
+| --- | --- | ---: | ---: |
+| Deletion miss | Distinct | 180 to 159 | 323 to 242 |
+| Deletion miss | Colliding | 1,246 to 775 | 1,566 to 961 |
+| Append | Distinct | 86 to 86 | 147 to 150 |
+| Append | Colliding | 995 to 999 | 1,234 to 1,223 |
+| Relative insert and delete | Distinct | 157 to 155 | 259 to 267 |
+| Relative insert and delete | Colliding | 2,078 to 2,068 | 2,501 to 2,467 |
+| Move before | Distinct | 88 to 88 | 177 to 161 |
+| Move before | Colliding | 539 to 537 | 696 to 725 |
+| `popitem()` | Distinct | 91 to 97 | 175 to 193 |
+| `popitem()` | Colliding | 894 to 897 | 1,152 to 1,215 |
+
+A missing deletion in a populated mapping hashes the query once, down from twice. The short-circuit also removes the backing dict probe. Relative insertion registers the node at its final position in one link operation. Its measured timings overlapped with the baseline. The follow-up measured a higher median for distinct-key `popitem()`, which now allocates the return tuple before mutation. Traced peak allocation and shallow receiver storage matched in the measured workloads.
+
 ## OrderedDict deletion and setdefault
 
 Compared `c8001fc` and `944f8ab` on the same CPython 3.15.2 interpreter, GCC 15.2.0 with `-O2 -Werror`, and one pinned logical CPU under Linux x86-64 WSL2. Address randomization was disabled. Run `uv run python benchmarks/containers.py --ordered-mutations --size 100 --size 1000 --size 10000 --number 80 --rounds 5`. Each invocation operates on a separate prebuilt receiver. Eight additional keys have distinct hashes or share the target's hash. Except for `popitem()`, successful lookups use a query that equals the stored key but is a separate object. The table gives the median of each revision's three fastest rounds in ns/call. The paired runs alternated which build ran first.
