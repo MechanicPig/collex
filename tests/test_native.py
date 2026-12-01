@@ -60,6 +60,78 @@ def test_ordered_dict_checks_anchors_and_duplicate_keys() -> None:
     assert list(mapping.items()) == [(key, 3)]
 
 
+def test_ordered_relative_operations_check_the_anchor_first() -> None:
+    class UnhashableKey:
+        def __hash__(self) -> int:
+            raise AssertionError('looked up the key before the anchor')
+
+    mapping: OrderedDict[object, object] = OrderedDict(a=1, b=2)
+    key = UnhashableKey()
+    for insert in (mapping.insert_before, mapping.insert_after):
+        with pytest.raises(KeyError) as error:
+            insert('missing anchor', key, None)
+        assert error.value.args == ('missing anchor',)
+        with pytest.raises(KeyError) as error:
+            insert('a', 'b', None)
+        assert error.value.args == ('b',)
+    for move in (mapping.move_before, mapping.move_after):
+        with pytest.raises(KeyError) as error:
+            move(key, 'missing anchor')
+        assert error.value.args == ('missing anchor',)
+        with pytest.raises(KeyError) as error:
+            move('missing key', 'a')
+        assert error.value.args == ('missing key',)
+    assert list(mapping.items()) == [('a', 1), ('b', 2)]
+
+
+def test_ordered_relative_operations_handle_head_and_tail() -> None:
+    mapping: OrderedDict[str, object] = OrderedDict(head=1, tail=2)
+    mapping.insert_before('head', 'first', None)
+    mapping.insert_after('tail', 'last', None)
+    assert list(mapping.items()) == [('first', None), ('head', 1), ('tail', 2), ('last', None)]
+    mapping.move_after('first', 'last')
+    mapping.move_before('last', 'head')
+    assert list(mapping) == ['last', 'head', 'tail', 'first']
+
+    iterator = iter(mapping)
+    mapping.move_after('last', 'last')
+    mapping.move_before('first', 'first')
+    assert list(iterator) == ['last', 'head', 'tail', 'first']
+
+
+@pytest.mark.parametrize('callback', ['hash', 'eq'])
+def test_ordered_relative_operations_guard_callbacks(callback: str) -> None:
+    mapping: OrderedDict[object, object] = OrderedDict()
+
+    class Key:
+        def __hash__(self) -> int:
+            return 42
+
+        def __eq__(self, other: object) -> bool:
+            if callback == 'eq':
+                mapping.clear()
+            return self is other
+
+    class Query:
+        def __hash__(self) -> int:
+            if callback == 'hash':
+                mapping.clear()
+            return 42
+
+    anchor = Key()
+    mapping[anchor] = 1
+    query = Query()
+    for insert in (mapping.insert_before, mapping.insert_after):
+        with pytest.raises(RuntimeError, match='reentrant mutation'):
+            insert(anchor, query, None)
+    for move in (mapping.move_before, mapping.move_after):
+        with pytest.raises(RuntimeError, match='reentrant mutation'):
+            move(query, anchor)
+    assert list(mapping.items()) == [(anchor, 1)]
+    mapping.insert_after(anchor, 'tail', None)
+    assert list(mapping) == [anchor, 'tail']
+
+
 def test_ordered_dict_repr_follows_linked_order() -> None:
     mapping: OrderedDict[str, object] = OrderedDict(a=1, b=2, c=3)
     mapping.move_before('c', 'a')

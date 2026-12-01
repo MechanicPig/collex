@@ -832,67 +832,65 @@ odict_insert_node_before(OrderedDictObject *od, OrderedDictNode *node, OrderedDi
     }
 }
 
-static int
-odict_place_relative(OrderedDictObject *self, PyObject *key, PyObject *anchor,
-               PyObject *value, int after)
+static OrderedDictNode *
+odict_require_node(OrderedDictObject *self, PyObject *key)
 {
-    OrderedDictNode *position = odict_find_node(self, anchor);
-    if (position == NULL) {
-        if (!PyErr_Occurred()) {
-            odict_key_error(anchor);
-        }
-        return -1;
+    OrderedDictNode *node = odict_find_node(self, key);
+    if (node == NULL && !PyErr_Occurred()) {
+        odict_key_error(key);
     }
-    if (value != NULL) {
-        Py_hash_t hash = PyObject_Hash(key);
-        if (hash == -1) {
-            return -1;
-        }
-        if (odict_find_node_hash(self, key, hash) != NULL) {
-            odict_key_error(key);
-            return -1;
-        }
-        if (PyErr_Occurred() || odict_insert_hash((PyObject *)self, key, value, hash) < 0) {
-            return -1;
-        }
-    }
-    OrderedDictNode *node = value != NULL ? self->od_last : odict_find_node(self, key);
-    if (node == NULL) {
-        if (!PyErr_Occurred()) {
-            odict_key_error(key);
-        }
-        return -1;
-    }
+    return node;
+}
+
+static void
+odict_relink_relative(OrderedDictObject *self, OrderedDictNode *node,
+                      OrderedDictNode *position, int after)
+{
     OrderedDictNode *next = after ? position->next : position;
     if (node != next && node->next != next) {
         odict_unlink_node(self, node);
         odict_insert_node_before(self, node, next);
     }
+}
+
+/* The caller holds the mutation guard across all lookups and insertion. */
+static int
+odict_insert_relative_impl(OrderedDictObject *self, PyObject *anchor, PyObject *key,
+                           PyObject *value, int after)
+{
+    OrderedDictNode *position = odict_require_node(self, anchor);
+    if (position == NULL) {
+        return -1;
+    }
+    Py_hash_t hash = PyObject_Hash(key);
+    if (hash == -1) {
+        return -1;
+    }
+    if (odict_find_node_hash(self, key, hash) != NULL) {
+        odict_key_error(key);
+        return -1;
+    }
+    if (PyErr_Occurred() || odict_insert_hash((PyObject *)self, key, value, hash) < 0) {
+        return -1;
+    }
+    /* Resolve the position after the append, including when anchor was the tail. */
+    odict_relink_relative(self, self->od_last, position, after);
     return 0;
 }
 
-/* Insertion takes (anchor, key, value); movement takes (key, anchor). */
 static PyObject *
-odict_relative(PyObject *op, PyObject *const *args, Py_ssize_t nargs,
-               const char *name, int insert, int after)
+odict_insert_relative(PyObject *op, PyObject *const *args, Py_ssize_t nargs,
+                      const char *name, int after)
 {
-    PyObject *key, *anchor, *value = NULL;
-    Py_ssize_t expected = insert ? 3 : 2;
-    if (nargs != expected) {
-        PyErr_Format(PyExc_TypeError, "%s expected %zd arguments, got %zd",
-                     name, expected, nargs);
+    if (nargs != 3) {
+        PyErr_Format(PyExc_TypeError, "%s expected 3 arguments, got %zd", name, nargs);
         return NULL;
-    }
-    anchor = args[insert ? 0 : 1];
-    key = args[insert ? 1 : 0];
-    if (insert) {
-        value = args[2];
     }
     OrderedDictObject *self = ODICT_CAST(op);
     if (odict_begin_mutation(self) < 0) {
         return NULL;
     }
-    int result = odict_place_relative(self, key, anchor, value, after);
+    int result = odict_insert_relative_impl(self, args[0], args[1], args[2], after);
     self->od_busy = 0;
     if (result < 0) {
         return NULL;
@@ -901,27 +899,53 @@ odict_relative(PyObject *op, PyObject *const *args, Py_ssize_t nargs,
 }
 
 static PyObject *
+odict_move_relative(PyObject *op, PyObject *const *args, Py_ssize_t nargs,
+                    const char *name, int after)
+{
+    if (nargs != 2) {
+        PyErr_Format(PyExc_TypeError, "%s expected 2 arguments, got %zd", name, nargs);
+        return NULL;
+    }
+    OrderedDictObject *self = ODICT_CAST(op);
+    if (odict_begin_mutation(self) < 0) {
+        return NULL;
+    }
+    PyObject *key = args[0];
+    PyObject *anchor = args[1];
+    OrderedDictNode *position = odict_require_node(self, anchor);
+    OrderedDictNode *node = position == NULL ? NULL : odict_require_node(self, key);
+    if (node != NULL) {
+        odict_relink_relative(self, node, position, after);
+    }
+    self->od_busy = 0;
+    if (node == NULL) {
+        return NULL;
+    }
+    Py_RETURN_NONE;
+}
+
+static PyObject *
 odict_insert_before(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 {
-    return odict_relative(op, args, nargs, "insert_before", 1, 0);
+    return odict_insert_relative(op, args, nargs, "insert_before", 0);
 }
 
 static PyObject *
 odict_insert_after(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 {
-    return odict_relative(op, args, nargs, "insert_after", 1, 1);
+    return odict_insert_relative(op, args, nargs, "insert_after", 1);
 }
 
 static PyObject *
 odict_move_before(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 {
-    return odict_relative(op, args, nargs, "move_before", 0, 0);
+    return odict_move_relative(op, args, nargs, "move_before", 0);
 }
 
 static PyObject *
 odict_move_after(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 {
-    return odict_relative(op, args, nargs, "move_after", 0, 1);
+    return odict_move_relative(op, args, nargs, "move_after", 1);
 }
 
 static PyObject *
