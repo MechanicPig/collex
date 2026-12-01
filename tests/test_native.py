@@ -132,6 +132,224 @@ def test_ordered_relative_operations_guard_callbacks(callback: str) -> None:
     assert list(mapping) == [anchor, 'tail']
 
 
+@pytest.mark.parametrize('operation', ['pop', 'setdefault'])
+@pytest.mark.parametrize('lookup', ['hash', 'eq'])
+@pytest.mark.parametrize('failure', ['clear', 'insert', 'move', 'popitem', 'exception'])
+def test_ordered_key_mutation_guards_first_lookup(
+    operation: str, lookup: str, failure: str
+) -> None:
+    mapping: OrderedDict[object, object] = OrderedDict(a=1, b=2)
+    armed = False
+
+    def callback() -> None:
+        if failure == 'clear':
+            mapping.clear()
+        elif failure == 'insert':
+            mapping.insert_after('a', 'c', 3)
+        elif failure == 'move':
+            mapping.move_before('b', 'a')
+        elif failure == 'popitem':
+            mapping.popitem()
+        else:
+            raise ValueError('lookup callback failed')
+
+    class Key:
+        def __hash__(self) -> int:
+            if armed and lookup == 'hash':
+                callback()
+            return 42
+
+        def __eq__(self, other: object) -> bool:
+            if armed and lookup == 'eq':
+                callback()
+            return isinstance(other, Key)
+
+    stored = Key()
+    mapping[stored] = None
+    query = Key()
+    call = mapping.pop if operation == 'pop' else mapping.setdefault
+    before = list(mapping.items())
+    armed = True
+    if failure == 'exception':
+        with pytest.raises(ValueError, match='lookup callback failed'):
+            call(query, 5)
+    else:
+        with pytest.raises(RuntimeError, match='reentrant mutation'):
+            call(query, 5)
+    armed = False
+    assert list(mapping.items()) == before
+    mapping['after'] = True
+    del mapping['after']
+    assert list(mapping.items()) == before
+
+
+def test_ordered_pop_and_setdefault_keep_query_and_default_semantics() -> None:
+    class Key:
+        def __init__(self, value: int) -> None:
+            self.value = value
+
+        def __hash__(self) -> int:
+            return 42
+
+        def __eq__(self, other: object) -> bool:
+            return isinstance(other, Key) and self.value == other.value
+
+    first, equal, missing = Key(1), Key(1), Key(2)
+    mapping: OrderedDict[Key, int | None] = OrderedDict([(first, None)])
+    before = iter(mapping)
+    assert mapping.setdefault(equal, 1) is None
+    assert next(before) is first
+    assert mapping.pop(missing, None) is None
+    with pytest.raises(KeyError) as error:
+        mapping.pop(missing)
+    assert error.value.args[0] is missing
+    assert mapping.setdefault(missing, 2) == 2
+    assert list(mapping) == [first, missing]
+    assert mapping.pop(equal) is None
+    assert list(mapping.items()) == [(missing, 2)]
+    mapping[first] = None
+    del mapping[equal]
+    assert list(mapping.items()) == [(missing, 2)]
+
+
+def test_ordered_setdefault_dispatches_to_subclass_overrides() -> None:
+    calls: list[str] = []
+
+    class Custom(OrderedDict[str, int]):
+        def __contains__(self, key: object, /) -> bool:
+            calls.append('contains')
+            return super().__contains__(key)
+
+        def __getitem__(self, key: str, /) -> int:
+            calls.append('get')
+            return super().__getitem__(key) + 1
+
+        def __setitem__(self, key: str, value: int, /) -> None:
+            calls.append('set')
+            super().__setitem__(key, value * 2)
+
+    mapping = Custom(a=3)
+    calls.clear()
+    original = dict.__getitem__(mapping, 'a')
+    assert mapping.setdefault('a', 10) == original + 1
+    assert mapping.setdefault('b', 10) == 10
+    assert dict.__getitem__(mapping, 'b') == 20
+    assert calls == ['contains', 'get', 'contains', 'set']
+
+
+@pytest.mark.parametrize('last', [False, True])
+def test_ordered_popitem_uses_stored_hash_and_invalidates_iterator(last: bool) -> None:
+    can_hash = True
+
+    class Key:
+        def __hash__(self) -> int:
+            if not can_hash:
+                raise AssertionError('popitem recomputed a stored hash')
+            return 42
+
+    a, b = Key(), Key()
+    mapping: OrderedDict[Key, int | None] = OrderedDict([(a, 0), (b, None)])
+    iterator = iter(mapping)
+    can_hash = False
+    expected = [(b, None), (a, 0)] if last else [(a, 0), (b, None)]
+    assert mapping.popitem(last=last) == expected[0]
+    with pytest.raises(RuntimeError, match='mutated during iteration'):
+        next(iterator)
+    assert mapping.popitem(last=last) == expected[1]
+    with pytest.raises(KeyError, match='dictionary is empty'):
+        mapping.popitem(last=last)
+
+
+@pytest.mark.parametrize('fail_at', [1, 2])
+def test_ordered_popitem_propagates_collision_error_and_releases_guard(fail_at: int) -> None:
+    mapping: OrderedDict[object, object] = OrderedDict()
+    remaining = 0
+
+    class Key:
+        def __hash__(self) -> int:
+            return 42
+
+        def __eq__(self, other: object) -> bool:
+            nonlocal remaining
+            if remaining:
+                remaining -= 1
+                if remaining == 0:
+                    mapping.clear()
+            return self is other
+
+    first, second = Key(), Key()
+    mapping[first] = 1
+    mapping[second] = 2
+    remaining = fail_at
+    with pytest.raises(RuntimeError, match='reentrant mutation'):
+        mapping.popitem()
+    remaining = 0
+    assert list(mapping.items()) == [(first, 1), (second, 2)]
+    assert mapping.popitem() == (second, 2)
+
+
+@pytest.mark.parametrize(
+    'operation', ['del', 'pop', 'popitem', 'setdefault hit', 'setdefault miss']
+)
+def test_ordered_key_mutation_hash_calls(operation: str) -> None:
+    calls = 0
+
+    class Key:
+        def __hash__(self) -> int:
+            nonlocal calls
+            calls += 1
+            return 42
+
+    key = Key()
+    mapping: OrderedDict[Key, int] = OrderedDict()
+    if operation != 'setdefault miss':
+        mapping[key] = 1
+    calls = 0
+    if operation == 'del':
+        del mapping[key]
+    elif operation == 'pop':
+        assert mapping.pop(key) == 1
+    elif operation == 'popitem':
+        assert mapping.popitem() == (key, 1)
+    else:
+        assert mapping.setdefault(key, 1) == 1
+    expected = {
+        'del': 2,
+        'pop': 2,
+        'popitem': 0,
+        'setdefault hit': 1,
+        'setdefault miss': 1,
+    }
+    assert calls == expected[operation]
+
+
+@pytest.mark.parametrize('operation', ['del', 'pop', 'popitem'])
+def test_ordered_removal_publishes_order_before_value_finalizer(operation: str) -> None:
+    mapping: OrderedDict[str, object] = OrderedDict()
+    observed: list[tuple[list[str], list[str]]] = []
+
+    class Value:
+        def __del__(self) -> None:
+            observed.append((list(mapping), list(dict.keys(mapping))))
+            mapping['from finalizer'] = None
+
+    mapping['keep'] = 1
+    mapping['remove'] = Value()
+    if operation == 'del':
+        del mapping['remove']
+    elif operation == 'pop':
+        value = mapping.pop('remove')
+        assert not observed
+        del value
+    else:
+        item = mapping.popitem()
+        assert item[0] == 'remove'
+        assert not observed
+        del item
+    assert observed == [(['keep'], ['keep'])]
+    assert list(mapping.items()) == [('keep', 1), ('from finalizer', None)]
+
+
 def test_ordered_dict_repr_follows_linked_order() -> None:
     mapping: OrderedDict[str, object] = OrderedDict(a=1, b=2, c=3)
     mapping.move_before('c', 'a')

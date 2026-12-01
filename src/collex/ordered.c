@@ -17,6 +17,7 @@ static int odict_insert_hash(PyObject *, PyObject *, PyObject *, Py_hash_t);
 
 /* Keep the CPython 3.15 known-hash API dependencies together. */
 PyAPI_FUNC(int) _PyDict_SetItem_KnownHash(PyObject *, PyObject *, PyObject *, Py_hash_t);
+PyAPI_FUNC(int) _PyDict_DelItem_KnownHash(PyObject *, PyObject *, Py_hash_t);
 
 /* Write only the backing dict with the supplied hash. Callers maintain the node index. */
 static int
@@ -504,64 +505,69 @@ odict_reduce(PyObject *op, PyObject *Py_UNUSED(ignored))
 static PyObject *
 OrderedDict_setdefault_impl(OrderedDictObject *self, PyObject *key,
                             PyObject *default_value)
-
 {
-    PyObject *result = NULL;
-
-    if (OrderedDict_CheckExact(self)) {
-        result = PyDict_GetItemWithError((PyObject *)self, key);  /* borrowed */
-        if (result == NULL) {
-            if (PyErr_Occurred())
-                return NULL;
-            if (odict_setitem((PyObject *)self, key, default_value) >= 0) {
-                result = Py_NewRef(default_value);
-            }
-        }
-        else {
-            Py_INCREF(result);
-        }
-    }
-    else {
-        int exists = PySequence_Contains((PyObject *)self, key);
+    PyObject *mapping = (PyObject *)self;
+    if (!OrderedDict_CheckExact(self)) {
+        int exists = PySequence_Contains(mapping, key);
         if (exists < 0) {
             return NULL;
         }
-        else if (exists) {
-            result = PyObject_GetItem((PyObject *)self, key);
+        if (exists) {
+            return PyObject_GetItem(mapping, key);
         }
-        else if (PyObject_SetItem((PyObject *)self, key, default_value) >= 0) {
-            result = Py_NewRef(default_value);
-        }
+        return PyObject_SetItem(mapping, key, default_value) < 0 ?
+               NULL : Py_NewRef(default_value);
     }
 
-    return result;
-}
-
-/* pop() */
-
-static PyObject *
-odict_popkey_hash(PyObject *od, PyObject *key, PyObject *failobj,
-                   Py_hash_t hash)
-{
-
-    OrderedDictObject *self = ODICT_CAST(od);
     if (odict_begin_mutation(self) < 0) {
         return NULL;
     }
-    OrderedDictNode *node = odict_find_node_hash(self, key, hash);
+    PyObject *result = NULL;
+    Py_hash_t hash = PyObject_Hash(key);
+    if (hash != -1) {
+        result = odict_dict_value_ref(mapping, key, hash);
+        if (result == NULL && !PyErr_Occurred() &&
+            odict_setitem_hash(mapping, key, default_value, hash) == 0) {
+            result = Py_NewRef(default_value);
+        }
+    }
+    self->od_busy = 0;
+    return result;
+}
+
+/*
+ * The caller holds the mutation guard. Pop with the query key, preserving the
+ * backing dict's lookup semantics. A successful pop consumes the live node
+ * (if present) and transfers a strong value reference to the caller.
+ */
+static int
+odict_pop_node(OrderedDictObject *self, OrderedDictNode *node, PyObject *key, PyObject **value)
+{
+    int status = PyDict_Pop((PyObject *)self, key, value);
+    if (status == 1 && node != NULL) {
+        odict_delete_node(self, node);
+    }
+    return status;
+}
+
+/* pop() skips __missing__() calls. */
+static PyObject *
+OrderedDict_pop_impl(OrderedDictObject *self, PyObject *key,
+                     PyObject *default_value)
+{
+    if (odict_begin_mutation(self) < 0) {
+        return NULL;
+    }
+    OrderedDictNode *node = odict_find_node(self, key);
     PyObject *value = NULL;
     if (node != NULL) {
-        int status = PyDict_Pop(od, key, &value);
-        if (status == 1) {
-            odict_delete_node(self, node);
-        }
-        else if (status == 0) {
+        if (odict_pop_node(self, node, key, &value) == 0) {
             odict_key_error(key);
         }
     }
     else if (!PyErr_Occurred()) {
-        if (failobj != NULL) {
-            value = Py_NewRef(failobj);
+        if (default_value != NULL) {
+            value = Py_NewRef(default_value);
         }
         else {
             odict_key_error(key);
@@ -571,38 +577,48 @@ odict_popkey_hash(PyObject *od, PyObject *key, PyObject *failobj,
     return value;
 }
 
-/* Skips __missing__() calls. */
-
+/*
+ * The caller holds the mutation guard and a reference to node->key. Hold the
+ * value across backing dict deletion so its finalizer sees the updated order.
+ * Success consumes the live node and returns the strong reference to its value.
+ */
 static PyObject *
-OrderedDict_pop_impl(OrderedDictObject *self, PyObject *key,
-                     PyObject *default_value)
-
+odict_pop_node_known_hash(OrderedDictObject *self, OrderedDictNode *node)
 {
-    Py_hash_t hash = PyObject_Hash(key);
-    if (hash == -1)
+    PyObject *mapping = (PyObject *)self;
+    PyObject *key = ODICT_NODE_KEY(node);
+    Py_hash_t hash = ODICT_NODE_HASH(node);
+    PyObject *value = odict_dict_value_ref(mapping, key, hash);
+    if (value == NULL) {
+        if (!PyErr_Occurred()) {
+            odict_key_error(key);
+        }
         return NULL;
-    return odict_popkey_hash((PyObject *)self, key, default_value, hash);
+    }
+    if (_PyDict_DelItem_KnownHash(mapping, key, hash) < 0) {
+        Py_DECREF(value);
+        return NULL;
+    }
+    odict_delete_node(self, node);
+    return value;
 }
-
-/* popitem() */
 
 static PyObject *
 OrderedDict_popitem_impl(OrderedDictObject *self, int last)
-
 {
-    PyObject *key, *value;
-    OrderedDictNode *node;
-
-    /* pull the item */
-
+    if (odict_begin_mutation(self) < 0) {
+        return NULL;
+    }
     if (ODICT_EMPTY(self)) {
+        self->od_busy = 0;
         PyErr_SetString(PyExc_KeyError, "dictionary is empty");
         return NULL;
     }
 
-    node = last ? ODICT_LAST(self) : ODICT_FIRST(self);
-    key = Py_NewRef(ODICT_NODE_KEY(node));
-    value = odict_popkey_hash((PyObject *)self, key, NULL, ODICT_NODE_HASH(node));
+    OrderedDictNode *node = last ? ODICT_LAST(self) : ODICT_FIRST(self);
+    PyObject *key = Py_NewRef(ODICT_NODE_KEY(node));
+    PyObject *value = odict_pop_node_known_hash(self, node);
+    self->od_busy = 0;
     if (value == NULL) {
         Py_DECREF(key);
         return NULL;
@@ -1343,10 +1359,7 @@ odict_delitem(PyObject *op, PyObject *key)
     }
     OrderedDictNode *node = odict_find_node(od, key);
     PyObject *value = NULL;
-    int result = PyErr_Occurred() ? -1 : PyDict_Pop(op, key, &value);
-    if (result == 1 && node != NULL) {
-        odict_delete_node(od, node);
-    }
+    int result = PyErr_Occurred() ? -1 : odict_pop_node(od, node, key, &value);
     if (result == 0) {
         odict_key_error(key);
         result = -1;
