@@ -17,7 +17,7 @@ type _Item = tuple[str, int]
 def test_init_updates_the_storage_created_by_new(mapping_type: type[KeyedDict[str, _Item]]) -> None:
     projection = itemgetter(0)
     values = mapping_type.__new__(mapping_type, other=[('unused', 0)], key=projection)
-    view = values.keyed
+    view = values.mapping
     assert values.key is projection and not view
 
     values.__init__(other=[('a', 1), ('b', 2)], key=projection)
@@ -31,9 +31,9 @@ def test_init_updates_the_storage_created_by_new(mapping_type: type[KeyedDict[st
 
 
 @pytest.mark.parametrize('mapping_type', (KeyedDict, KeyedOrderedDict))
-def test_keyed_is_a_live_read_only_view(mapping_type: type[KeyedDict[str, _Item]]) -> None:
+def test_mapping_is_a_live_read_only_view(mapping_type: type[KeyedDict[str, _Item]]) -> None:
     values = mapping_type(other=[('a', 1)], key=itemgetter(0))
-    view = values.keyed
+    view = values.mapping
     assert isinstance(view, MappingProxy)
     assert view['a'] == ('a', 1)
     with pytest.raises(TypeError, match='does not support item assignment'):

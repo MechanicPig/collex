@@ -60,7 +60,7 @@ def test_type_inference() -> None:
     assert_type(TaggedSet(['first']) | {'FIRST'}, TaggedSet)
     assert_type(TaggedFrozenSet(['first']).intersection(['FIRST']), TaggedFrozenSet)
     assert_type(KeyedDict([1], key=str).values(), ValuesView[int])
-    assert_type(KeyedDict([1], key=str).keyed, MappingProxy[str, int])
+    assert_type(KeyedDict([1], key=str).mapping, MappingProxy[str, int])
 
     sequence = SequenceProxy([1, 2])
     assert_type(sequence[0], int)

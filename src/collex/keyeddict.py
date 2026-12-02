@@ -51,7 +51,7 @@ class KeyedDict[KT, VT](Mapping[KT, VT]):
         return self._key
 
     @property
-    def keyed(self) -> MappingProxy[KT, VT]:
+    def mapping(self) -> MappingProxy[KT, VT]:
         """A live, read-only view of the mapping with derived keys."""
         return MappingProxy(self._data)
 
