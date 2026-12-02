@@ -70,38 +70,40 @@ See the [public API and complexity reference](docs/api.md) for operation semanti
 collex 0.1.1 on CPython 3.15.2, Linux x86-64 under WSL2, with GCC 12.2.0
 (`-O2`) and one pinned logical CPU. Both implementations receive the same prebuilt objects.
 Identity containers use object identity, while `dict` and `set` use equality.
+Ratios divide the displayed collex value by its standard-library reference.
+A ratio below 1.00× means less time or storage.
 
 ### Time per call at 10,000 entries
 
 Each value is the mean time per call in the fastest of five rounds of 30 calls.
 Iteration exhausts an explicit iterator with `deque(iterator, maxlen=0)`.
 
-| collex type | Standard-library reference | Operation | Reference | collex |
-| --- | --- | --- | ---: | ---: |
-| `IdentityDict` | `dict` | Construct from pairs | 131 µs | 188 µs |
-| `IdentityDict` | `dict` | Key lookup | 27 ns | 29 ns |
-| `IdentityDict` | `dict` | Iterate keys | 52 µs | 44 µs |
-| `IdentityDict` | `dict` | Iterate items | 40 µs | 106 µs |
-| `IdentitySet` | `set` | Construct from a list | 68 µs | 96 µs |
-| `IdentitySet` | `set` | Membership test | 27 ns | 25 ns |
-| `IdentitySet` | `set` | Iterate members | 28 µs | 32 µs |
-| `OrderedDict` | `collections.OrderedDict` | Construct from pairs | 428 µs | 315 µs |
-| `OrderedDict` | `collections.OrderedDict` | Move key to front and back | 82 ns | 94 ns |
-| `OrderedDict` | `collections.OrderedDict` | Iterate keys | 78 µs | 25 µs |
+| collex type | Standard-library reference | Operation | Reference | collex | collex / reference |
+| --- | --- | --- | ---: | ---: | ---: |
+| `IdentityDict` | `dict` | Construct from pairs | 131 µs | 188 µs | 1.44× |
+| `IdentityDict` | `dict` | Key lookup | 27 ns | 29 ns | 1.07× |
+| `IdentityDict` | `dict` | Iterate keys | 52 µs | 44 µs | 0.85× |
+| `IdentityDict` | `dict` | Iterate items | 40 µs | 106 µs | 2.65× |
+| `IdentitySet` | `set` | Construct from a list | 68 µs | 96 µs | 1.41× |
+| `IdentitySet` | `set` | Membership test | 27 ns | 25 ns | 0.93× |
+| `IdentitySet` | `set` | Iterate members | 28 µs | 32 µs | 1.14× |
+| `OrderedDict` | `collections.OrderedDict` | Construct from pairs | 428 µs | 315 µs | 0.74× |
+| `OrderedDict` | `collections.OrderedDict` | Move key to front and back | 82 ns | 94 ns | 1.15× |
+| `OrderedDict` | `collections.OrderedDict` | Iterate keys | 78 µs | 25 µs | 0.32× |
 
 ### Shallow storage in bytes
 
 `sys.getsizeof()` measures each populated container and excludes referenced keys
-and values.
+and values. Each collex cell includes its ratio to the matching reference in the row above.
 
 | Container | 1,000 entries | 10,000 entries | 100,000 entries |
 | --- | ---: | ---: | ---: |
 | `dict` | 36,952 | 294,992 | 5,242,960 |
-| `IdentityDict` | 26,016 | 207,600 | 3,844,848 |
+| `IdentityDict` | 26,016 (0.70×) | 207,600 (0.70×) | 3,844,848 (0.73×) |
 | `set` | 32,984 | 524,504 | 4,194,520 |
-| `IdentitySet` | 16,528 | 262,288 | 2,097,296 |
+| `IdentitySet` | 16,528 (0.50×) | 262,288 (0.50×) | 2,097,296 (0.50×) |
 | `collections.OrderedDict` | 85,400 | 746,128 | 10,540,176 |
-| `collex.OrderedDict` | 85,416 | 877,216 | 10,540,192 |
+| `collex.OrderedDict` | 85,416 (1.00×) | 877,216 (1.18×) | 10,540,192 (1.00×) |
 
 Run the benchmark from the source tree.
 
