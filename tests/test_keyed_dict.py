@@ -3,13 +3,32 @@
 from collections import UserDict
 from collections.abc import Mapping, MutableMapping
 from copy import copy, deepcopy
-from operator import itemgetter
+from operator import itemgetter, setitem
 
 import pytest
 
-from collex import KeyedDict, KeyedOrderedDict
+from collex import KeyedDict, KeyedOrderedDict, MappingProxy
 
 type _Item = tuple[str, int]
+
+
+@pytest.mark.parametrize('mapping_type', (KeyedDict, KeyedOrderedDict))
+def test_keyed_is_a_live_read_only_view(mapping_type: type[KeyedDict[str, _Item]]) -> None:
+    values = mapping_type([('a', 1)], key=itemgetter(0))
+    view = values.keyed
+    assert isinstance(view, MappingProxy)
+    assert view['a'] == ('a', 1)
+    with pytest.raises(TypeError, match='does not support item assignment'):
+        setitem(view, 'a', ('b', 0))  # pyright: ignore[reportCallIssue, reportArgumentType]
+
+    values.add(('b', 2))
+    values.replace(('a', 3))
+    assert list(view.items()) == [('a', ('a', 3)), ('b', ('b', 2))]
+    if isinstance(values, KeyedOrderedDict):
+        values.move_before('b', 'a')
+        assert list(view) == ['b', 'a']
+    values.clear()
+    assert not view
 
 
 def test_ordered_equality_and_updates_reuse_projected_keys() -> None:

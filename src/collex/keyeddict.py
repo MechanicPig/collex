@@ -3,6 +3,7 @@ from reprlib import recursive_repr
 from typing import Any, Self, cast, overload
 
 from ._ordered import OrderedDict  # pyright: ignore[reportMissingModuleSource]
+from .proxy import MappingProxy
 
 _MISSING = sentinel('_MISSING')
 
@@ -33,6 +34,11 @@ class KeyedDict[KT, VT](Mapping[KT, VT]):
     @property
     def key(self) -> Callable[[VT], KT]:
         return self._key
+
+    @property
+    def keyed(self) -> MappingProxy[KT, VT]:
+        """A live, read-only view of the mapping with derived keys."""
+        return MappingProxy(self._data)
 
     def __len__(self) -> int:
         return len(self._data)

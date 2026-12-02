@@ -6,7 +6,7 @@ Hash-table operations below assume ordinary hash distribution. Scan costs depend
 
 `OrderedDict` implements the `dict` interface with order-aware iteration and `popitem(last=True)`. `insert_before(anchor, key, value)` and `insert_after(anchor, key, value)` require a new key and an existing anchor. `move_before(key, anchor)`, `move_after(key, anchor)`, and `swap(first, second)` reorder existing entries. `peek_before(anchor)` and `peek_after(anchor)` return adjacent keys and raise `KeyError` if the anchor or requested neighbor is missing. `next(iter(mapping))` and `next(reversed(mapping))` give endpoints or raise `StopIteration` when empty. Lookup, endpoint retrieval, neighbor lookup, and relative positioning take expected constant time. Key iteration scans the linked list in linear time. Ordered mutators must be called on the instance so the underlying dict and linked list stay synchronized.
 
-`KeyedDict(values, key=...)` derives a key from each stored value. `KeyedOrderedDict` preserves explicit order and forwards navigation and reordering. Its relative insert methods take `(anchor, value)` and derive the new key. The projection cost is in addition to the mapping operation.
+`KeyedDict(values, key=...)` derives a key from each stored value. `KeyedOrderedDict` preserves explicit order and forwards navigation and reordering. Its relative insert methods take `(anchor, value)` and derive the new key. Both expose a live, read-only `.keyed` view that reflects the stored keys, values, and their order. The projection cost is in addition to the mapping operation.
 
 ## Identity containers
 
