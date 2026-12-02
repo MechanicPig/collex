@@ -33,8 +33,10 @@ static void
 proxy_dealloc(PyObject *self)
 {
     PyObject_GC_UnTrack(self);
+    Py_TRASHCAN_BEGIN(self, proxy_dealloc)
     proxy_clear(self);
     Py_TYPE(self)->tp_free(self);
+    Py_TRASHCAN_END
 }
 
 static PyObject *
@@ -162,37 +164,51 @@ sequenceproxy_index(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 }
 
 static PyObject *
-sequenceproxy_unwrap(PyObject *object)
+proxy_unwrap(PyObject *object, PyTypeObject *type)
 {
-    while (Py_IS_TYPE(object, &SequenceProxyType)) {
-        object = ((ProxyObject *)object)->wrapped;
+    return Py_IS_TYPE(object, type) ? ((ProxyObject *)object)->wrapped : object;
+}
+
+static PyObject *
+proxy_binary_op(PyObject *left, PyObject *right, PyTypeObject *type, binaryfunc op)
+{
+    if (Py_EnterRecursiveCall(" in a proxy operation")) {
+        return NULL;
     }
-    return object;
+    PyObject *result = op(proxy_unwrap(left, type), proxy_unwrap(right, type));
+    Py_LeaveRecursiveCall();
+    return result;
 }
 
 static PyObject *
 sequenceproxy_richcompare(PyObject *self, PyObject *other, int op)
 {
-    return PyObject_RichCompare(sequenceproxy_unwrap(self), sequenceproxy_unwrap(other), op);
+    return PyObject_RichCompare(((ProxyObject *)self)->wrapped,
+                                proxy_unwrap(other, &SequenceProxyType), op);
 }
 
 static Py_hash_t
 sequenceproxy_hash(PyObject *self)
 {
-    return PyObject_Hash(sequenceproxy_unwrap(self));
+    if (Py_EnterRecursiveCall(" while hashing a proxy")) {
+        return -1;
+    }
+    Py_hash_t hash = PyObject_Hash(((ProxyObject *)self)->wrapped);
+    Py_LeaveRecursiveCall();
+    return hash;
 }
 
 /* The numeric slots also handle reflected operations on native sequences. */
 static PyObject *
 sequenceproxy_add(PyObject *left, PyObject *right)
 {
-    return PyNumber_Add(sequenceproxy_unwrap(left), sequenceproxy_unwrap(right));
+    return proxy_binary_op(left, right, &SequenceProxyType, PyNumber_Add);
 }
 
 static PyObject *
 sequenceproxy_mul(PyObject *left, PyObject *right)
 {
-    return PyNumber_Multiply(sequenceproxy_unwrap(left), sequenceproxy_unwrap(right));
+    return proxy_binary_op(left, right, &SequenceProxyType, PyNumber_Multiply);
 }
 
 static PyObject *
@@ -216,9 +232,6 @@ setproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
     if (source == NULL) {
         return NULL;
     }
-    if (Py_IS_TYPE(source, &SetProxyType)) {
-        source = ((ProxyObject *)source)->wrapped;
-    }
     if (!PyAnySet_Check(source)) {
         /* The static type uses the single-phase module in this interpreter. */
         PyObject *module = PyState_FindModule(&proxy_module);
@@ -239,41 +252,36 @@ setproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 }
 
 static PyObject *
-setproxy_unwrap(PyObject *object)
-{
-    return Py_IS_TYPE(object, &SetProxyType) ? ((ProxyObject *)object)->wrapped : object;
-}
-
-static PyObject *
 setproxy_isdisjoint(PyObject *self, PyObject *other)
 {
     ProxyObject *proxy = (ProxyObject *)self;
-    return PyObject_CallMethod(proxy->wrapped, "isdisjoint", "(O)", setproxy_unwrap(other));
+    return PyObject_CallMethod(proxy->wrapped, "isdisjoint", "(O)",
+                               proxy_unwrap(other, &SetProxyType));
 }
 
 /* Like mappingproxy's union, dispatch the operation on the wrapped objects. */
 static PyObject *
 setproxy_or(PyObject *left, PyObject *right)
 {
-    return PyNumber_Or(setproxy_unwrap(left), setproxy_unwrap(right));
+    return proxy_binary_op(left, right, &SetProxyType, PyNumber_Or);
 }
 
 static PyObject *
 setproxy_and(PyObject *left, PyObject *right)
 {
-    return PyNumber_And(setproxy_unwrap(left), setproxy_unwrap(right));
+    return proxy_binary_op(left, right, &SetProxyType, PyNumber_And);
 }
 
 static PyObject *
 setproxy_sub(PyObject *left, PyObject *right)
 {
-    return PyNumber_Subtract(setproxy_unwrap(left), setproxy_unwrap(right));
+    return proxy_binary_op(left, right, &SetProxyType, PyNumber_Subtract);
 }
 
 static PyObject *
 setproxy_xor(PyObject *left, PyObject *right)
 {
-    return PyNumber_Xor(setproxy_unwrap(left), setproxy_unwrap(right));
+    return proxy_binary_op(left, right, &SetProxyType, PyNumber_Xor);
 }
 
 static PyObject *
@@ -307,7 +315,8 @@ setproxy_ixor(PyObject *self, PyObject *Py_UNUSED(other))
 static PyObject *
 setproxy_richcompare(PyObject *self, PyObject *other, int op)
 {
-    return PyObject_RichCompare(setproxy_unwrap(self), setproxy_unwrap(other), op);
+    return PyObject_RichCompare(((ProxyObject *)self)->wrapped,
+                                proxy_unwrap(other, &SetProxyType), op);
 }
 
 static PyMethodDef sequenceproxy_methods[] = {

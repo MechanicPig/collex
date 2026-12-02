@@ -814,6 +814,33 @@ def test_sequence_proxy_forwards_concatenation_and_repetition() -> None:
         _ = SequenceProxy(range(2)) * 2
 
 
+def test_nested_sequence_proxy_preserves_the_inner_proxy() -> None:
+    operands: list[object] = []
+
+    class ConcatenationProbe:
+        def __getitem__(self, index: int) -> int:
+            return (1,)[index]
+
+        def __add__(self, other: object) -> list[int]:
+            operands.append(other)
+            return [1, 2]
+
+    source = [2]
+    inner = SequenceProxy(source)
+    outer = SequenceProxy(SequenceProxy(inner))
+    assert repr(outer) == 'SequenceProxy(SequenceProxy(SequenceProxy([2])))'
+    assert [1] + outer == [1, 2]
+    assert outer * 2 == [2, 2]
+    assert hash(SequenceProxy(SequenceProxy((2,)))) == hash((2,))
+
+    left = SequenceProxy(cast(Sequence[int], ConcatenationProbe()))
+    assert left + SequenceProxy(inner) == [1, 2]
+    (operand,) = operands
+    assert operand is inner
+    source.append(3)
+    assert repr(outer) == 'SequenceProxy(SequenceProxy(SequenceProxy([2, 3])))'
+
+
 @pytest.mark.parametrize(
     ('source', 'equal', 'larger'),
     [([1], [1], [1, 2]), ((1,), (1,), (1, 2))],
@@ -911,6 +938,20 @@ def test_set_proxy_preserves_backing_operator_results() -> None:
     assert left ^ right == frozenset({1, 3})
     with pytest.raises(TypeError):
         _ = left | cast(frozenset[int], [2, 3])
+
+
+def test_nested_set_proxy_keeps_its_immediate_source() -> None:
+    source = {1}
+    inner = SetProxy(source)
+    outer = SetProxy(inner)
+    assert gc.get_referents(outer)[0] is inner
+    assert repr(outer) == 'SetProxy(SetProxy({1}))'
+    source.add(2)
+    assert outer == {1, 2}
+    assert outer | SetProxy(SetProxy({3})) == {1, 2, 3}
+    assert {3} | outer == {1, 2, 3}
+    assert {2, 3} - outer == {3}
+    assert not outer.isdisjoint({2})
 
 
 def test_set_proxy_preserves_backing_isdisjoint_semantics() -> None:
