@@ -1,4 +1,5 @@
 #include <Python.h>
+#include <string.h>
 
 typedef struct {
     PyObject_HEAD
@@ -116,9 +117,11 @@ proxy_repr(PyObject *self)
     if (entered > 0) {
         return PyUnicode_FromString("...");
     }
-    PyObject *name = PyType_GetName(Py_TYPE(self));
-    PyObject *result = name == NULL ? NULL : PyUnicode_FromFormat("%U(%R)", name, proxy->wrapped);
-    Py_XDECREF(name);
+    const char *name = Py_TYPE(self)->tp_name;
+    const char *separator = strrchr(name, '.');
+    PyObject *result = PyUnicode_FromFormat("%s(%R)",
+                                            separator == NULL ? name : separator + 1,
+                                            proxy->wrapped);
     Py_ReprLeave(self);
     return result;
 }
