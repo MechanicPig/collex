@@ -18,33 +18,29 @@ class KeyedDict[KT, VT](Mapping[KT, VT]):
     _key: Callable[[VT], KT]
 
     @overload
-    def __new__(cls, values: KeyedDict[Any, VT], *, key: Callable[[VT], KT]) -> Self: ...
+    def __new__(cls, other: KeyedDict[Any, VT], *, key: Callable[[VT], KT]) -> Self: ...
 
     @overload
-    def __new__(cls, values: Iterable[VT] = (), *, key: Callable[[VT], KT]) -> Self: ...
+    def __new__(cls, other: Iterable[VT] = (), *, key: Callable[[VT], KT]) -> Self: ...
 
     def __new__(
-        cls, *args: object, key: Callable[[VT], KT] | _MISSING = _MISSING, **kwargs: object
+        cls, other: Iterable[VT] | KeyedDict[Any, VT] = (), *, key: Callable[[VT], KT]
     ) -> Self:
         self = super().__new__(cls)
-        # Pickle and deepcopy restore the key function from instance state.
-        if key is not _MISSING:
-            self._key = key
+        self._key = key
         self._init_data()
         return self
 
     @overload
-    def __init__(self, values: KeyedDict[Any, VT], *, key: Callable[[VT], KT]) -> None: ...
+    def __init__(self, other: KeyedDict[Any, VT], *, key: Callable[[VT], KT]) -> None: ...
 
     @overload
-    def __init__(self, values: Iterable[VT] = (), *, key: Callable[[VT], KT]) -> None: ...
+    def __init__(self, other: Iterable[VT] = (), *, key: Callable[[VT], KT]) -> None: ...
 
     def __init__(
-        self, values: Iterable[VT] | KeyedDict[Any, VT] = (), *, key: Callable[[VT], KT]
+        self, other: Iterable[VT] | KeyedDict[Any, VT] = (), *, key: Callable[[VT], KT]
     ) -> None:
-        if self._key is not key:
-            raise TypeError('Cannot change the key function of an initialized mapping.')
-        self.update(values)
+        self.update(other)
 
     def _init_data(self) -> None:
         data: dict[KT, VT] = {}
@@ -162,6 +158,9 @@ class KeyedDict[KT, VT](Mapping[KT, VT]):
 
     def __copy__(self) -> Self:
         return type(self)(self, key=self._key)
+
+    def __getnewargs_ex__(self) -> tuple[tuple[()], dict[str, Callable[[VT], KT]]]:
+        return (), {'key': self._key}
 
     @recursive_repr()
     def __repr__(self) -> str:

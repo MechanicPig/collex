@@ -8,7 +8,7 @@
 - Preserve nesting in sequence and set proxies and delegate one layer per operation.
 - Pass the original other operand to the wrapped sequence or set during comparison.
 - Expose a live, read-only mapping view through `KeyedDict.keyed` and `KeyedOrderedDict.keyed`.
-- Set the key function and allocate derived-key mapping storage in `__new__`. Calling `__init__` again with the same key function updates that storage in place.
+- Rename the derived-key mapping constructor's `values` parameter to `other`. The constructor sets the key function and allocates storage in `__new__`. Calling `__init__` again updates the existing storage using the original key function. Pickles that reconstruct these mappings without passing `key` require the previous version.
 
 ## 0.1.1 - 2026-12-01
 

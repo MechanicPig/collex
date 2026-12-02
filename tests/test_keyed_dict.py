@@ -16,17 +16,14 @@ type _Item = tuple[str, int]
 @pytest.mark.parametrize('mapping_type', (KeyedDict, KeyedOrderedDict))
 def test_init_updates_the_storage_created_by_new(mapping_type: type[KeyedDict[str, _Item]]) -> None:
     projection = itemgetter(0)
-    values = mapping_type.__new__(mapping_type, key=projection)
+    values = mapping_type.__new__(mapping_type, other=[('unused', 0)], key=projection)
     view = values.keyed
     assert values.key is projection and not view
 
-    values.__init__([('a', 1), ('b', 2)], key=projection)
-    values.__init__([('a', 3), ('c', 4)], key=projection)
+    values.__init__(other=[('a', 1), ('b', 2)], key=projection)
+    values.__init__(other=[('a', 3), ('c', 4)], key=lambda value: value[0].upper())
     assert list(view.items()) == [('a', ('a', 3)), ('b', ('b', 2)), ('c', ('c', 4))]
-
-    with pytest.raises(TypeError, match='Cannot change the key function'):
-        values.__init__([('d', 5)], key=lambda value: value[0].upper())
-    assert values.key is projection and list(view) == ['a', 'b', 'c']
+    assert values.key is projection
 
     restored = pickle.loads(pickle.dumps(values))
     assert type(restored) is mapping_type and restored == values
@@ -35,7 +32,7 @@ def test_init_updates_the_storage_created_by_new(mapping_type: type[KeyedDict[st
 
 @pytest.mark.parametrize('mapping_type', (KeyedDict, KeyedOrderedDict))
 def test_keyed_is_a_live_read_only_view(mapping_type: type[KeyedDict[str, _Item]]) -> None:
-    values = mapping_type([('a', 1)], key=itemgetter(0))
+    values = mapping_type(other=[('a', 1)], key=itemgetter(0))
     view = values.keyed
     assert isinstance(view, MappingProxy)
     assert view['a'] == ('a', 1)
