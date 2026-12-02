@@ -92,6 +92,26 @@ idset_reset_table(IdentitySetObject *self)
     self->used = self->fill = 0;
 }
 
+/* The key is absent and the table has no dummy slots. */
+static inline PyObject **
+idset_find_empty_slot(PyObject **table, size_t mask, Py_hash_t hash)
+{
+    size_t perturb = (size_t)hash;
+    size_t i = perturb & mask;
+    for (;;) {
+        size_t probes = i + LINEAR_PROBES <= mask ? LINEAR_PROBES : 0;
+        PyObject **slot = &table[i];
+        do {
+            if (*slot == NULL) {
+                return slot;
+            }
+            ++slot;
+        } while (probes-- != 0);
+        perturb >>= PERTURB_SHIFT;
+        i = (i * 5 + 1 + perturb) & mask;
+    }
+}
+
 static int
 idset_table_resize(IdentitySetObject *self, size_t minimum)
 {
@@ -119,7 +139,7 @@ idset_table_resize(IdentitySetObject *self, size_t minimum)
     PyObject **entry;
     while ((entry = idset_next(self, &pos)) != NULL) {
         PyObject *key = *entry;
-        PyObject **slot = idset_find_slot(fresh, capacity - 1, key, Py_HashPointer(key), 1);
+        PyObject **slot = idset_find_empty_slot(fresh, capacity - 1, Py_HashPointer(key));
         *slot = key;
     }
     if (old != self->smalltable) {
@@ -166,7 +186,7 @@ idset_insert_slot(IdentitySetObject *self, PyObject **slot, PyObject *key, Py_ha
         if (idset_table_resize(self, ((size_t)self->used + 1) * multiplier) < 0) {
             return -1;
         }
-        slot = idset_find_slot(self->table, (size_t)self->mask, key, hash, 1);
+        slot = idset_find_empty_slot(self->table, (size_t)self->mask, hash);
     }
     if (*slot == NULL) {
         ++self->fill;
@@ -872,6 +892,18 @@ idset_update_internal(IdentitySetObject *self, PyObject *iterable)
         const IdentityDictEntry *entry;
         while ((entry = iddict_next(keys, &pos)) != NULL) {
             if (idset_add_key(self, entry->me_key) < 0) {
+                return -1;
+            }
+        }
+        return 0;
+    }
+    if (PyList_CheckExact(iterable) || PyTuple_CheckExact(iterable)) {
+        int is_list = PyList_CheckExact(iterable);
+        Py_ssize_t size = is_list ? PyList_GET_SIZE(iterable) : PyTuple_GET_SIZE(iterable);
+        /* Native identity insertion does not run Python, so the items can stay borrowed. */
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            PyObject *key = is_list ? PyList_GET_ITEM(iterable, i) : PyTuple_GET_ITEM(iterable, i);
+            if (idset_add_key(self, key) < 0) {
                 return -1;
             }
         }

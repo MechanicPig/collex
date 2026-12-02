@@ -110,6 +110,22 @@ def test_identity_dict_rebuilds_index_after_deletions() -> None:
     assert key is keys[-1] and value == 127
 
 
+def test_identity_dict_merge_list_reads_changes_from_value_finalizers() -> None:
+    first, second, third = object(), object(), object()
+    pairs: list[tuple[object, object]] = [(first, 1), (second, 2)]
+
+    class Replaced:
+        def __del__(self) -> None:
+            pairs[1:] = [(third, 3)]
+
+    mapping: IdentityDict[object, object] = IdentityDict([(first, Replaced())])
+    mapping.update(pairs)
+    assert list(mapping.items()) == [(first, 1), (third, 3)]
+
+    pair_tuple = tuple(pairs)
+    assert list(IdentityDict(pair_tuple).items()) == pairs
+
+
 def test_identity_dict_update_accepts_keys_protocol_and_keywords() -> None:
     class Source:
         def keys(self) -> tuple[str]:

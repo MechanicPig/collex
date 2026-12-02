@@ -483,14 +483,33 @@ static int
 iddict_merge_pairs(PyObject *self, PyObject *iterable)
 {
     int exact = Py_IS_TYPE(self, &IdentityDictType);
-    PyObject *it = PyObject_GetIter(iterable);
-    if (it == NULL) {
-        return -1;
+    int is_list = exact && PyList_CheckExact(iterable);
+    int is_tuple = exact && PyTuple_CheckExact(iterable);
+    PyObject *it = NULL;
+    if (!is_list && !is_tuple) {
+        it = PyObject_GetIter(iterable);
+        if (it == NULL) {
+            return -1;
+        }
     }
-    PyObject *item;
-    int status;
-    Py_ssize_t i = 0;
-    while ((status = PyIter_NextItem(it, &item)) > 0) {
+    int status = 0;
+    for (Py_ssize_t i = 0; ; ++i) {
+        PyObject *item;
+        if (it != NULL) {
+            status = PyIter_NextItem(it, &item);
+            if (status <= 0) {
+                break;
+            }
+        }
+        else {
+            /* Replacing a value can run a finalizer that mutates the list.
+               Read its current length and hold the pair across each write. */
+            Py_ssize_t size = is_list ? PyList_GET_SIZE(iterable) : PyTuple_GET_SIZE(iterable);
+            if (i >= size) {
+                break;
+            }
+            item = Py_NewRef(is_list ? PyList_GET_ITEM(iterable, i) : PyTuple_GET_ITEM(iterable, i));
+        }
         if (PyTuple_CheckExact(item) && PyTuple_GET_SIZE(item) == 2) {
             PyObject *key = PyTuple_GET_ITEM(item, 0);
             PyObject *value = PyTuple_GET_ITEM(item, 1);
@@ -525,9 +544,8 @@ iddict_merge_pairs(PyObject *self, PyObject *iterable)
         if (status < 0) {
             break;
         }
-        ++i;
     }
-    Py_DECREF(it);
+    Py_XDECREF(it);
     return status;
 }
 

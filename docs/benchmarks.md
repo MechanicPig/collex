@@ -4,7 +4,22 @@ Run `uv run python benchmarks/containers.py` in each build. By default the bench
 
 The current iteration workloads exhaust an iterator with `deque(iterator, maxlen=0)`. The historical iteration figures below include collecting the elements into a list and should be compared only with measurements using that same workload.
 
-The README timings use the native sources at `5e90bb1`. One run with CPython 3.15.2 and GCC 12.2.0 (`-O2`) under WSL2 used one pinned logical CPU, 30 calls per round, and the fastest of five rounds.
+The README timings use the development build on CPython 3.15.2 and GCC 12.2.0 under WSL2, with one pinned logical CPU, 30 calls per round, and the fastest of five rounds.
+
+## Identity container construction from sequences
+
+Use `--identity-construct` for prebuilt lists, inputs with repeated references, and iterators over the same objects. The comparison with `cbf2f78` used CPython 3.15.2 and GCC 12.2.0 (`-O2 -Werror`) under WSL2. Both versions ran in one process on a pinned logical CPU. Each value below is the median of nine rounds with 35 constructions and disposals per round.
+
+| Workload with 10,000 input elements | Standard library | Before | After |
+| --- | ---: | ---: | ---: |
+| `IdentityDict` from a list of pairs | 138.6 µs | 173.6 µs | 145.7 µs |
+| `IdentityDict` from pairs with 100 distinct keys | 94.5 µs | 81.7 µs | 54.8 µs |
+| `IdentityDict` from an iterator of pairs | 139.8 µs | 177.5 µs | 178.2 µs |
+| `IdentitySet` from a list | 90.4 µs | 105.4 µs | 73.0 µs |
+| `IdentitySet` from a list with 100 distinct members | 48.1 µs | 61.9 µs | 34.7 µs |
+| `IdentitySet` from an iterator | 75.8 µs | 109.2 µs | 106.1 µs |
+
+Exact list and tuple inputs use indexed reads. The optimization retains incremental table growth, so repeated references do not require reserving space for the full input length. At 100,000 distinct pairs, `IdentityDict` moved from 2.93 to 2.97 ms. At the same size, `IdentitySet` from a list improved from 1.78 to 1.30 ms.
 
 ## OrderedDict mirrored node index
 

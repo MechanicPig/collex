@@ -47,6 +47,21 @@ def test_identity_set_does_not_call_hash_or_equality() -> None:
     assert left.isdisjoint([Item()])
 
 
+def test_identity_set_sequence_updates_keep_identity_across_growth() -> None:
+    keys = [[1] for _ in range(128)]
+    members = IdentitySet(keys[:64] * 2)
+    for key in keys[:64:2]:
+        members.remove(key)
+    members.update(tuple(keys[64:]))
+    assert set(map(id, members)) == set(map(id, keys[1:64:2] + keys[64:]))
+
+    class Members(list[list[int]]):
+        def __iter__(self) -> Iterator[list[int]]:
+            yield keys[0]
+
+    assert IdentitySet(Members(keys)) == IdentitySet((keys[0],))
+
+
 def test_identity_set_mutations_and_iterator_invalidation() -> None:
     first, second, third, missing = [0], [0], [0], [0]
     values = IdentitySet([first, second])

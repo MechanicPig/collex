@@ -313,6 +313,27 @@ def ordered_merge_workloads(size: int) -> dict[str, Callable[[], object]]:
     }
 
 
+def identity_construct_workloads(size: int) -> dict[str, Callable[[], object]]:
+    keys = [object() for _ in range(size)]
+    pairs = [(key, 0) for key in keys]
+    repeated_keys = [keys[i % max(1, size // 100)] for i in range(size)]
+    repeated_pairs = [(key, 0) for key in repeated_keys]
+    return {
+        'dict.pairs': lambda: dict(pairs),
+        'IdentityDict.pairs': lambda: IdentityDict(pairs),
+        'dict.repeated_pairs': lambda: dict(repeated_pairs),
+        'IdentityDict.repeated_pairs': lambda: IdentityDict(repeated_pairs),
+        'dict.pair_iterator': lambda: dict(iter(pairs)),
+        'IdentityDict.pair_iterator': lambda: IdentityDict(iter(pairs)),
+        'set.list': lambda: set(keys),
+        'IdentitySet.list': lambda: IdentitySet(keys),
+        'set.repeated_list': lambda: set(repeated_keys),
+        'IdentitySet.repeated_list': lambda: IdentitySet(repeated_keys),
+        'set.iterator': lambda: set(iter(keys)),
+        'IdentitySet.iterator': lambda: IdentitySet(iter(keys)),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--size', action='append', type=int, help='workload size, repeatable')
@@ -324,6 +345,11 @@ def main() -> None:
     )
     suites.add_argument(
         '--ordered-merge', action='store_true', help='run only the OrderedDict merge suite'
+    )
+    suites.add_argument(
+        '--identity-construct',
+        action='store_true',
+        help='compare identity and standard containers when constructing from prebuilt objects',
     )
     args = parser.parse_args()
     sizes = args.size or (
@@ -340,13 +366,15 @@ def main() -> None:
             continue
         if args.ordered_merge:
             operations, storage = ordered_merge_workloads(size), {}
+        elif args.identity_construct:
+            operations, storage = identity_construct_workloads(size), {}
         else:
             operations, storage = workloads(size)
         measured = {
             name: measure(operation, args.number, args.rounds)
             for name, operation in operations.items()
         }
-        if not args.ordered_merge:
+        if not (args.ordered_merge or args.identity_construct):
             measured.update(inplace_xor_workloads(size, args.number, args.rounds))
         results[size] = {'storage_bytes': storage, 'operations': measured}
     print(

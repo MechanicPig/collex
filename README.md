@@ -4,70 +4,109 @@ Containers for CPython 3.15 with the GIL enabled. The development interpreter is
 CPython 3.15.2. Free-threaded CPython and subinterpreters are unsupported.
 The native extensions depend on CPython layouts and are built per minor version.
 
-- `OrderedDict` supports inserting and moving entries relative to existing keys.
-- `IdentityDict` and `IdentitySet` compare objects by identity and accept unhashable objects.
-- `KeyedDict` and `KeyedOrderedDict` derive keys from values.
-- `CaseFoldDict`, `FrozenCaseFoldDict`, `CaseFoldSet`, and `FrozenCaseFoldSet` support Unicode case-folded lookups.
-- `SequenceProxy`, `SetProxy`, and `MappingProxy` provide live read-only views of their backing containers.
+## Usage
 
-`IdentityDict` uses a compact insertion-ordered identity table. Probing
-compares object pointers directly. The table owns references to both keys and
-values, and its views iterate the entries in place.
+### Ordered dictionaries
 
-`IdentitySet` stores one object pointer per table slot and derives the hash
-from that pointer. Probing compares object pointers directly.
-Iteration order is unspecified, and `pop()` removes an arbitrary member.
-Set operators take identity sets, identity keys views, sets, and frozensets on
-the right. The named set operations accept any iterable, with membership matched
-by identity. Comparisons support identity sets and identity keys views. Intersection
-and `isdisjoint()` between identity containers scan the cheaper table where
-both operands expose identity membership.
+```python
+from collex import OrderedDict
 
-A new `OrderedDict` entry normally goes at the end. Use
-`insert_before(anchor, key, value)` or `insert_after(anchor, key, value)` to choose
-its position. These methods require
-an existing anchor and a new key. Use `move_before(key, anchor)`,
-`move_after(key, anchor)`, or `move_to_end(key, last=False)` to reposition an
-existing entry. The vendored implementation is based on CPython 3.15.2's
-`Objects/odictobject.c`. It is a `dict` subtype and uses an independent hash
-index to find linked-list nodes. Relative positioning takes expected constant
-time, with amortized constant-time insertion.
+route = OrderedDict([('start', 0), ('summit', 3)])
+route.insert_after('start', 'bridge', 1)  # Existing anchor, new key, value.
+route.insert_before('summit', 'camp', 2)
+route.move_before('camp', 'bridge')  # Existing key, then anchor.
+route.swap('camp', 'bridge')
+assert route.peek_after('bridge') == 'camp'
+assert route.peek_before('bridge') == 'start'
+assert next(iter(route)) == 'start'
+assert next(reversed(route)) == 'summit'
 
-`peek_before(anchor)` and `peek_after(anchor)` return the adjacent key. They
-raise `KeyError` when the anchor or neighbor is missing. `swap(first, second)`
-exchanges the positions of two existing keys. These operations take expected
-constant time. Use `next(iter(mapping))` and `next(reversed(mapping))` for the
-first and last keys.
-Use the ordered mapping's methods to mutate it. Explicit calls such as
-`dict.__setitem__(ordered, key, value)` bypass the linked-list index and are
-unsupported.
+route['finish'] = 4  # Assignment appends a new key.
+# Use the mapping's own mutators to keep the order index in sync.
+```
 
-With `KeyedOrderedDict`, pass only the value after the anchor when inserting.
-The key comes from the configured projection.
+### Identity dictionaries and sets
 
-Mapping views stay live, support reverse iteration, and expose a read-only
-`.mapping` attribute. Keys and items support set comparisons and operations.
-`IdentityDict.keys()` compares with other identity keys views and `IdentitySet`.
-Its set operations match objects by identity and return `IdentitySet`, including
-when keys are unhashable. `IdentityDict.items()` matches keys by identity and
-values by equality. Its set operations return Python sets of hashable pairs.
-Its comparisons support other identity items views.
+```python
+from collex import IdentityDict, IdentitySet
 
-The `.casefolded` property gives direct access to canonical keys or members
-without folding lookups again. Mutable containers expose live read-only proxies.
-Frozen containers expose their immutable `frozendict` or `frozenset` storage.
+first, second = [1], [1]  # Equal, distinct, and unhashable.
+labels = IdentityDict([(first, 'first'), (second, 'second')])
+assert len(labels) == 2
+assert [1] not in labels  # Matches by identity.
 
-`SetProxy` delegates set operators and comparisons to its backing set.
-Results have the type and semantics supplied by the operands. The proxies
-retain their backing containers and reflect changes to them. Views are
-shallow, so values are shared with their source. **Proxies do not provide
-security isolation.** Pass a suitable copy or snapshot across trust boundaries.
+keys = labels.keys()  # Live view of the keys.
+assert keys & IdentitySet([first]) == IdentitySet([first])
+assert keys.mapping[first] == 'first'  # Read-only view of the mapping.
+del labels[second]
+assert second not in keys
+
+members = IdentitySet([first, second, first])
+assert len(members) == 2  # Repeated references count once.
+assert members.intersection([second, second]) == IdentitySet([second])
+assert members.pop() in IdentitySet([first, second])  # An arbitrary member.
+```
+
+### Derived keys
+
+```python
+from collex import KeyedDict, KeyedOrderedDict
+
+files = KeyedDict(['map.bin'], key=str.upper)
+assert files['MAP.BIN'] == 'map.bin'
+
+route = KeyedOrderedDict(['start', 'summit'], key=str.upper)
+route.insert_after('START', 'camp')  # The projection derives 'CAMP'.
+assert list(route) == ['START', 'CAMP', 'SUMMIT']
+assert route.mapping['CAMP'] == 'camp'  # Live, read-only view.
+```
+
+### Case-folded keys and members
+
+```python
+from collex import CaseFoldDict, CaseFoldSet, FrozenCaseFoldDict, FrozenCaseFoldSet
+
+labels = CaseFoldDict({'Straße': 1})
+assert labels['STRASSE'] == 1
+folded = labels.casefolded  # Live, read-only canonical keys.
+labels['CAFÉ'] = 2
+assert folded['café'] == 2
+
+members = CaseFoldSet(['Straße'])
+assert 'STRASSE' in members
+assert 'strasse' in members.casefolded  # Canonical member lookup.
+
+frozen_labels = FrozenCaseFoldDict(labels)
+frozen_members = FrozenCaseFoldSet(members)
+assert isinstance(frozen_labels.casefolded, frozendict)
+assert isinstance(frozen_members.casefolded, frozenset)
+```
+
+### Read-only proxies
+
+```python
+from collex import MappingProxy, SequenceProxy, SetProxy
+
+steps = ['start']
+steps_view = SequenceProxy(steps)
+steps.append('camp')  # Changes are visible through the view.
+assert steps_view[-1] == 'camp'
+
+members = {'start'}
+members_view = SetProxy(members)
+assert members_view | {'camp'} == {'start', 'camp'}  # Uses the wrapped set operation.
+
+route = {'steps': steps}
+route_view = MappingProxy(route)
+assert route_view['steps'] is steps  # A shallow view shares nested objects.
+# For security isolation, pass a suitable copy or snapshot across trust boundaries.
+```
 
 See the [public API and complexity reference](docs/api.md) for operation semantics.
 
 ## Benchmarks
 
-collex 0.1.1 on CPython 3.15.2, Linux x86-64 under WSL2, with GCC 12.2.0
+Development build on CPython 3.15.2, Linux x86-64 under WSL2, with GCC 12.2.0
 (`-O2`) and one pinned logical CPU. Both implementations receive the same prebuilt objects.
 Identity containers use object identity, while `dict` and `set` use equality.
 Ratios divide the displayed collex value by its standard-library reference.
@@ -80,16 +119,16 @@ Iteration exhausts an explicit iterator with `deque(iterator, maxlen=0)`.
 
 | collex type | Standard-library reference | Operation | Reference | collex | collex / reference |
 | --- | --- | --- | ---: | ---: | ---: |
-| `IdentityDict` | `dict` | Construct from pairs | 131 µs | 188 µs | 1.44× |
-| `IdentityDict` | `dict` | Key lookup | 27 ns | 29 ns | 1.07× |
-| `IdentityDict` | `dict` | Iterate keys | 52 µs | 44 µs | 0.85× |
-| `IdentityDict` | `dict` | Iterate items | 40 µs | 106 µs | 2.65× |
-| `IdentitySet` | `set` | Construct from a list | 68 µs | 96 µs | 1.41× |
-| `IdentitySet` | `set` | Membership test | 27 ns | 25 ns | 0.93× |
-| `IdentitySet` | `set` | Iterate members | 28 µs | 32 µs | 1.14× |
-| `OrderedDict` | `collections.OrderedDict` | Construct from pairs | 428 µs | 315 µs | 0.74× |
-| `OrderedDict` | `collections.OrderedDict` | Move key to front and back | 82 ns | 94 ns | 1.15× |
-| `OrderedDict` | `collections.OrderedDict` | Iterate keys | 78 µs | 25 µs | 0.32× |
+| `IdentityDict` | `dict` | Construct from pairs | 136.1 µs | 139.3 µs | 1.02× |
+| `IdentityDict` | `dict` | Key lookup | 28 ns | 29 ns | 1.04× |
+| `IdentityDict` | `dict` | Iterate keys | 34.2 µs | 29.1 µs | 0.85× |
+| `IdentityDict` | `dict` | Iterate items | 40.4 µs | 107.1 µs | 2.65× |
+| `IdentitySet` | `set` | Construct from a list | 73.7 µs | 73.2 µs | 0.99× |
+| `IdentitySet` | `set` | Membership test | 27 ns | 26 ns | 0.96× |
+| `IdentitySet` | `set` | Iterate members | 28.8 µs | 34.7 µs | 1.20× |
+| `OrderedDict` | `collections.OrderedDict` | Construct from pairs | 481.1 µs | 339.9 µs | 0.71× |
+| `OrderedDict` | `collections.OrderedDict` | Move key to front and back | 76 ns | 100 ns | 1.32× |
+| `OrderedDict` | `collections.OrderedDict` | Iterate keys | 78.1 µs | 24.5 µs | 0.31× |
 
 ### Shallow storage in bytes
 
@@ -103,12 +142,13 @@ and values. Each collex cell includes its ratio to the matching reference in the
 | `set` | 32,984 | 524,504 | 4,194,520 |
 | `IdentitySet` | 16,528 (0.50×) | 262,288 (0.50×) | 2,097,296 (0.50×) |
 | `collections.OrderedDict` | 85,400 | 746,128 | 10,540,176 |
-| `collex.OrderedDict` | 85,416 (1.00×) | 877,216 (1.18×) | 10,540,192 (1.00×) |
+| `collex.OrderedDict` | 85,408 (1.00×) | 746,136 (1.00×) | 10,540,184 (1.00×) |
 
 Run the benchmark from the source tree.
 
 ```sh
 uv run python benchmarks/containers.py --size 1000 --size 10000 --size 100000 --number 30 --rounds 5
+uv run python benchmarks/containers.py --identity-construct --size 10000
 ```
 
 See the [benchmark notes](docs/benchmarks.md) for additional workloads and historical results.
