@@ -2,6 +2,10 @@
 
 Run `uv run python benchmarks/containers.py` in each build. By default the benchmark uses 100, 1,000, 10,000, and 100,000 objects, 100 calls per round, and the fastest of five rounds. Pass `--size` repeatedly to select sizes. Peak allocations are measured separately with `tracemalloc` during one call. Shallow storage is measured with `sys.getsizeof()` on populated containers and includes their owned table allocations. Shared keys, values, and allocator overhead beyond `getsizeof()` are excluded.
 
+The current iteration workloads exhaust an iterator with `deque(iterator, maxlen=0)`. The historical iteration figures below include collecting the elements into a list and should be compared only with measurements using that same workload.
+
+The README timings use the native sources at `5e90bb1`. One run with CPython 3.15.2 and GCC 12.2.0 (`-O2`) under WSL2 used one pinned logical CPU, 30 calls per round, and the fastest of five rounds.
+
 ## OrderedDict merge from exact pairs
 
 Compared `116fd36` and `9f00acd` with CPython 3.15.2, GCC 15.2.0 with `-O2 -Werror`, and one pinned logical CPU under Linux x86-64 WSL2. Address randomization was disabled. Run `uv run python benchmarks/containers.py --ordered-merge --number 100 --rounds 5`. Construction starts with a prebuilt list of two-element tuples or exact dict. Update replaces values in an already populated OrderedDict using the same source. Four paired runs alternate which build goes first. Each sample is the fastest of five rounds of 100 calls.

@@ -67,26 +67,27 @@ See the [public API and complexity reference](docs/api.md) for operation semanti
 
 ## Benchmarks
 
-collex 0.1.1 on CPython 3.15.2, Linux x86-64 under WSL2, AMD Ryzen 7 8840HX,
-with GCC 15.2.0. Both implementations receive the same prebuilt objects.
+collex 0.1.1 on CPython 3.15.2, Linux x86-64 under WSL2, with GCC 12.2.0
+(`-O2`) and one pinned logical CPU. Both implementations receive the same prebuilt objects.
 Identity containers use object identity, while `dict` and `set` use equality.
 
 ### Time per call at 10,000 entries
 
 Each value is the mean time per call in the fastest of five rounds of 30 calls.
-Iteration measures materializing the corresponding iterator into a list.
+Iteration exhausts an explicit iterator with `deque(iterator, maxlen=0)`.
 
 | collex type | Standard-library reference | Operation | Reference | collex |
 | --- | --- | --- | ---: | ---: |
-| `IdentityDict` | `dict` | Construct from pairs | 139 µs | 814 µs |
-| `IdentityDict` | `dict` | Key lookup | 28 ns | 47 ns |
-| `IdentityDict` | `dict` | Iterate items | 134 µs | 355 µs |
-| `IdentitySet` | `set` | Construct from a list | 122 µs | 342 µs |
-| `IdentitySet` | `set` | Membership test | 32 ns | 31 ns |
-| `IdentitySet` | `set` | Iterate members | 41 µs | 118 µs |
-| `OrderedDict` | `collections.OrderedDict` | Construct from pairs | 459 µs | 753 µs |
-| `OrderedDict` | `collections.OrderedDict` | Move key to front and back | 76 ns | 128 ns |
-| `OrderedDict` | `collections.OrderedDict` | Iterate keys | 91 µs | 127 µs |
+| `IdentityDict` | `dict` | Construct from pairs | 131 µs | 188 µs |
+| `IdentityDict` | `dict` | Key lookup | 27 ns | 29 ns |
+| `IdentityDict` | `dict` | Iterate keys | 52 µs | 44 µs |
+| `IdentityDict` | `dict` | Iterate items | 40 µs | 106 µs |
+| `IdentitySet` | `set` | Construct from a list | 68 µs | 96 µs |
+| `IdentitySet` | `set` | Membership test | 27 ns | 25 ns |
+| `IdentitySet` | `set` | Iterate members | 28 µs | 32 µs |
+| `OrderedDict` | `collections.OrderedDict` | Construct from pairs | 428 µs | 315 µs |
+| `OrderedDict` | `collections.OrderedDict` | Move key to front and back | 82 ns | 94 ns |
+| `OrderedDict` | `collections.OrderedDict` | Iterate keys | 78 µs | 25 µs |
 
 ### Shallow storage in bytes
 

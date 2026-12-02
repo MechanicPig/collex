@@ -4,13 +4,17 @@ import argparse
 import json
 import platform
 import tracemalloc
-from collections import OrderedDict as NativeOrderedDict
+from collections import OrderedDict as NativeOrderedDict, deque
 from collections.abc import Callable, Iterable, Iterator, MutableMapping, MutableSet
 from sys import getsizeof
 from time import perf_counter_ns
 from timeit import Timer, repeat
 
 from collex import IdentityDict, IdentitySet, OrderedDict, SequenceProxy
+
+
+def consume(iterator: Iterator[object]) -> None:
+    deque(iterator, maxlen=0)
 
 
 def workloads(size: int) -> tuple[dict[str, Callable[[], object]], dict[str, int]]:
@@ -100,7 +104,7 @@ def workloads(size: int) -> tuple[dict[str, Callable[[], object]], dict[str, int
         'identity.update_empty_from_view': update_from_view,
         'identity.update_overlapping_view': update_overlapping_view,
         'identity.construct_from_sparse_view': lambda: IdentitySet(sparse_view),
-        'proxy.iterate': lambda: list(proxy),
+        'proxy.iterate': lambda: consume(iter(proxy)),
         'proxy.index': lambda: proxy.index(keys[0]),
     }
     for name, peer in peers.items():
@@ -110,14 +114,14 @@ def workloads(size: int) -> tuple[dict[str, Callable[[], object]], dict[str, int
         factory = type(data)
         operations[f'{name}.construct'] = lambda factory=factory: factory(pairs)
         operations[f'{name}.lookup'] = lambda data=data: data[anchor]
-        operations[f'{name}.keys'] = lambda data=data: list(data)
-        operations[f'{name}.items'] = lambda data=data: list(data.items())
+        operations[f'{name}.keys'] = lambda data=data: consume(iter(data))
+        operations[f'{name}.items'] = lambda data=data: consume(iter(data.items()))
         operations[f'{name}.set_delete'] = lambda data=data: mapping_churn(data)
     for name, data in sets.items():
         factory = type(data)
         operations[f'{name}.construct'] = lambda factory=factory: factory(keys)
         operations[f'{name}.contains'] = lambda data=data: anchor in data
-        operations[f'{name}.iter'] = lambda data=data: list(data)
+        operations[f'{name}.iter'] = lambda data=data: consume(iter(data))
         operations[f'{name}.add_remove'] = lambda data=data: set_churn(data)
     storage = {name: getsizeof(data) for name, data in (mappings | sets).items()}
     return operations, storage
