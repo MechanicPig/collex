@@ -879,6 +879,28 @@ def test_sequence_proxy_preserves_backing_comparison_and_hash_rules() -> None:
     assert list_proxy == [1, 2]
 
 
+def test_proxy_comparison_passes_the_other_proxy_to_the_source() -> None:
+    operands: list[object] = []
+
+    class RecordingList(list[int]):
+        def __eq__(self, other: object) -> bool:
+            operands.append(other)
+            return True
+
+    class RecordingSet(set[int]):
+        def __eq__(self, other: object) -> bool:
+            operands.append(other)
+            return True
+
+    other_sequence = SequenceProxy([1])
+    other_set = SetProxy({1})
+    assert SequenceProxy(RecordingList()) == other_sequence
+    assert SetProxy(RecordingSet()) == other_set
+    sequence_operand, set_operand = operands
+    assert sequence_operand is other_sequence
+    assert set_operand is other_set
+
+
 def test_sequence_proxy_matches_sequence_patterns() -> None:
     match SequenceProxy([1, 2, 3]):
         case [1, *tail]:
@@ -948,6 +970,8 @@ def test_nested_set_proxy_keeps_its_immediate_source() -> None:
     assert repr(outer) == 'SetProxy(SetProxy({1}))'
     source.add(2)
     assert outer == {1, 2}
+    assert outer == SetProxy({1, 2})
+    assert SetProxy({1}) < outer
     assert outer | SetProxy(SetProxy({3})) == {1, 2, 3}
     assert {3} | outer == {1, 2, 3}
     assert {2, 3} - outer == {3}

@@ -6,6 +6,7 @@
 - Delegate `SequenceProxy` comparisons and hashing to the backing sequence.
 - Raise `TypeError` for `|=`, `&=`, `-=`, and `^=` with a `SetProxy` on the left.
 - Preserve nesting in sequence and set proxies and delegate one layer per operation.
+- Pass the original other operand to the wrapped sequence or set during comparison.
 
 ## 0.1.1 - 2026-12-01
 

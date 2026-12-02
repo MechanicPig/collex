@@ -181,10 +181,9 @@ proxy_binary_op(PyObject *left, PyObject *right, PyTypeObject *type, binaryfunc 
 }
 
 static PyObject *
-sequenceproxy_richcompare(PyObject *self, PyObject *other, int op)
+proxy_richcompare(PyObject *self, PyObject *other, int op)
 {
-    return PyObject_RichCompare(((ProxyObject *)self)->wrapped,
-                                proxy_unwrap(other, &SequenceProxyType), op);
+    return PyObject_RichCompare(((ProxyObject *)self)->wrapped, other, op);
 }
 
 static Py_hash_t
@@ -312,13 +311,6 @@ setproxy_ixor(PyObject *self, PyObject *Py_UNUSED(other))
         "'^=' is not supported by %s; use '^' instead", Py_TYPE(self)->tp_name);
 }
 
-static PyObject *
-setproxy_richcompare(PyObject *self, PyObject *other, int op)
-{
-    return PyObject_RichCompare(((ProxyObject *)self)->wrapped,
-                                proxy_unwrap(other, &SetProxyType), op);
-}
-
 static PyMethodDef sequenceproxy_methods[] = {
     {"__class_getitem__", Py_GenericAlias, METH_O | METH_CLASS, NULL},
     {"__reversed__", sequenceproxy_reversed, METH_NOARGS, NULL},
@@ -381,7 +373,7 @@ static PyTypeObject SequenceProxyType = {
     .tp_doc = "Live read-only view of a sequence.",
     .tp_traverse = proxy_traverse,
     .tp_clear = proxy_clear,
-    .tp_richcompare = sequenceproxy_richcompare,
+    .tp_richcompare = proxy_richcompare,
     .tp_iter = proxy_iter,
     .tp_methods = sequenceproxy_methods,
     .tp_new = sequenceproxy_new,
@@ -400,7 +392,7 @@ static PyTypeObject SetProxyType = {
     .tp_doc = "Live read-only view of a set.",
     .tp_traverse = proxy_traverse,
     .tp_clear = proxy_clear,
-    .tp_richcompare = setproxy_richcompare,
+    .tp_richcompare = proxy_richcompare,
     .tp_iter = proxy_iter,
     .tp_methods = setproxy_methods,
     .tp_new = setproxy_new,
