@@ -117,7 +117,7 @@ A ratio below 1.00× means less time or storage.
 Each value is the mean time per call in the fastest of five rounds of 30 calls.
 Iteration exhausts an explicit iterator with `deque(iterator, maxlen=0)`.
 
-| collex type | Standard-library reference | Operation | Reference | collex | collex / reference |
+| collex type | Standard-library reference | Operation | Reference | collex | Ratio |
 | --- | --- | --- | ---: | ---: | ---: |
 | `IdentityDict` | `dict` | Construct from pairs | 136.1 µs | 139.3 µs | 1.02× |
 | `IdentityDict` | `dict` | Key lookup | 28 ns | 29 ns | 1.04× |
