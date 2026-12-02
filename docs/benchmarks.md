@@ -6,6 +6,18 @@ The current iteration workloads exhaust an iterator with `deque(iterator, maxlen
 
 The README timings use the native sources at `5e90bb1`. One run with CPython 3.15.2 and GCC 12.2.0 (`-O2`) under WSL2 used one pinned logical CPU, 30 calls per round, and the fastest of five rounds.
 
+## IdentityDict construction from pairs
+
+Compared the `cb6401b` baseline with direct insertion for exact receivers, empty-slot probing during index rebuilds, and reuse of the entry index returned by lookup. CPython 3.15.2, GCC 12.2.0 (`-O2 -Werror`), WSL2, and one pinned logical CPU. The same process alternated between binaries using 10,000 prebuilt, shuffled pairs. Each value is the median of eleven rounds of 50 constructions followed by disposal.
+
+| Key type | `dict` | Baseline | Optimized with repeated index read | Optimized |
+| --- | ---: | ---: | ---: | ---: |
+| `object()` | 291 µs | 320 µs | 288 µs | 280 µs |
+| `int` | 256 µs | 340 µs | 336 µs | 297 µs |
+| `str` | 289 µs | 349 µs | 320 µs | 305 µs |
+
+The last two builds differ only in whether insertion rereads the entry index. Their timing ranges overlapped, so the median differences do not establish a consistent speedup from that change alone.
+
 ## OrderedDict merge from exact pairs
 
 Compared `116fd36` and `9f00acd` with CPython 3.15.2, GCC 15.2.0 with `-O2 -Werror`, and one pinned logical CPU under Linux x86-64 WSL2. Address randomization was disabled. Run `uv run python benchmarks/containers.py --ordered-merge --number 100 --rounds 5`. Construction starts with a prebuilt list of two-element tuples or exact dict. Update replaces values in an already populated OrderedDict using the same source. Four paired runs alternate which build goes first. Each sample is the fastest of five rounds of 100 calls.

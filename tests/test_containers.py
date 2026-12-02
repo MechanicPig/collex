@@ -88,6 +88,26 @@ def test_identity_dict_update_preserves_distinct_keys_and_subclass_writes() -> N
             super().__setitem__(key, value.upper())
 
     assert UpperValues(original)[first] == 'NEW'
+    subclass = UpperValues([(first, 'new')])
+    subclass.update([(second, 'second')])
+    assert list(subclass.values()) == ['NEW', 'SECOND']
+
+
+def test_identity_dict_rebuilds_index_after_deletions() -> None:
+    keys = [[1] for _ in range(128)]
+    values = IdentityDict((key, i) for i, key in enumerate(keys[:64]))
+    for key in keys[:64:2]:
+        del values[key]
+    surviving = keys[1:64:2]
+    assert list(map(id, values.copy())) == list(map(id, surviving))
+
+    values.update((key, i) for i, key in enumerate(keys[64:], 64))
+    assert list(map(id, values)) == list(map(id, surviving + keys[64:]))
+    assert list(values.values()) == [*range(1, 64, 2), *range(64, 128)]
+    assert values.setdefault(keys[1], -1) == 1
+    assert values.pop(keys[0], -1) == -1
+    key, value = values.popitem()
+    assert key is keys[-1] and value == 127
 
 
 def test_identity_dict_update_accepts_keys_protocol_and_keywords() -> None:
