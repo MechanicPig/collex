@@ -6,6 +6,8 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "ordered_315.h"
+
 static PyTypeObject OrderedDictType;
 static PyTypeObject OrderedKeysType;
 static PyTypeObject OrderedItemsType;
@@ -59,10 +61,9 @@ typedef struct {
     PyDictObject od_dict;        /* the underlying dict */
     OrderedDictNode *od_first;        /* first node in the linked list, if any */
     OrderedDictNode *od_last;         /* last node in the linked list, if any */
-    OrderedDictNode **od_nodes;       /* open-addressed index of the linked list */
-    size_t od_capacity;
-    size_t od_used;
-    size_t od_fill;
+    OrderedDictNode **od_nodes;  /* mirrors the backing dict's entries */
+    Py_ssize_t od_nodes_size;
+    PyDictKeysObject *od_resize_sentinel;
     int od_busy;                /* reject reentrant mutations from key callbacks */
 
     size_t od_state;             /* incremented whenever the LL changes */
@@ -99,112 +100,83 @@ struct odict_node {
 #define ODICT_FOREACH(od, node) \
     for (node = ODICT_FIRST(od); node != NULL; node = ODICT_NODE_NEXT(node))
 
-/* The upstream implementation mirrors the private dict entry table.
-   Keep a separate index here so node lookup does not depend on dict layout. */
-static OrderedDictNode deleted_node;
-#define ODICT_NODE_DELETED (&deleted_node)
-
-static size_t
-odict_node_index_slot(OrderedDictNode **table, size_t capacity, OrderedDictNode *node)
-{
-    size_t perturb = (size_t)node->hash;
-    size_t mask = capacity - 1;
-    size_t i = perturb & mask;
-    while (table[i] != NULL && table[i] != node) {
-        perturb >>= 5;
-        i = (i * 5 + perturb + 1) & mask;
-    }
-    return i;
-}
-
-static size_t
-odict_node_index_insert_slot(OrderedDictObject *od, Py_hash_t hash)
-{
-    size_t perturb = (size_t)hash;
-    size_t mask = od->od_capacity - 1;
-    size_t i = perturb & mask;
-    while (od->od_nodes[i] != NULL && od->od_nodes[i] != ODICT_NODE_DELETED) {
-        perturb >>= 5;
-        i = (i * 5 + perturb + 1) & mask;
-    }
-    return i;
-}
-
+/* Replace the node array with one indexed by the current dict's entries.
+   Like CPython, defer this work until an operation needs the index. Use
+   canonical key identity so rebuilding cannot call back into Python. */
 static int
-odict_node_index_reserve(OrderedDictObject *od)
+odict_resize(OrderedDictObject *self)
 {
-    size_t capacity = od->od_capacity;
-    if (capacity != 0 && od->od_fill < capacity / 2) {
-        return 0;
-    }
-    if (capacity == 0) {
-        capacity = 8;
-    }
-    else if (od->od_used >= capacity / 4) {
-        if (capacity > PY_SSIZE_T_MAX / sizeof(OrderedDictNode *) / 2) {
-            PyErr_NoMemory();
-            return -1;
-        }
-        capacity *= 2;
-    }
-    OrderedDictNode **table = PyMem_Calloc(capacity, sizeof(*table));
-    if (table == NULL) {
+    PyDictKeysObject *keys = self->od_dict.ma_keys;
+    Py_ssize_t size = DK_SIZE(keys);
+    OrderedDictNode **nodes = PyMem_Calloc((size_t)size, sizeof(*nodes));
+    if (nodes == NULL) {
         PyErr_NoMemory();
         return -1;
     }
     OrderedDictNode *node;
-    ODICT_FOREACH(od, node) {
-        table[odict_node_index_slot(table, capacity, node)] = node;
+    ODICT_FOREACH(self, node) {
+        Py_ssize_t index = odict_dict_find_entry(keys, node->key, node->hash);
+        if (index < 0) {
+            PyMem_Free(nodes);
+            PyErr_SetString(PyExc_RuntimeError, "OrderedDict keys and order are out of sync");
+            return -1;
+        }
+        nodes[index] = node;
     }
-    PyMem_Free(od->od_nodes);
-    od->od_nodes = table;
-    od->od_capacity = capacity;
-    od->od_fill = od->od_used;
+
+    PyMem_Free(self->od_nodes);
+    self->od_nodes = nodes;
+    self->od_nodes_size = size;
+    self->od_resize_sentinel = keys;
     return 0;
 }
 
-static OrderedDictNode *
-odict_find_node_hash(OrderedDictObject *od, PyObject *key, Py_hash_t hash)
+static int
+odict_index_is_current(OrderedDictObject *self)
 {
-    if (od->od_capacity == 0) {
-        return NULL;
-    }
-    size_t perturb = (size_t)hash;
-    size_t mask = od->od_capacity - 1;
-    size_t i = perturb & mask;
-    OrderedDictNode *node;
-    while ((node = od->od_nodes[i]) != NULL) {
-        if (node != ODICT_NODE_DELETED && node->hash == hash) {
-            if (node->key == key) {
-                return node;
-            }
-            size_t state = od->od_state;
-            OrderedDictNode **table = od->od_nodes;
-            PyObject *stored = Py_NewRef(node->key);
-            int equal = PyObject_RichCompareBool(stored, key, Py_EQ);
-            Py_DECREF(stored);
-            if (equal < 0) {
-                return NULL;
-            }
-            if (state != od->od_state || table != od->od_nodes) {
-                PyErr_SetString(PyExc_RuntimeError, "OrderedDict mutated during lookup");
-                return NULL;
-            }
-            if (equal) {
-                return node;
-            }
-        }
-        perturb >>= 5;
-        i = (i * 5 + perturb + 1) & mask;
-    }
-    return NULL;
+    PyDictKeysObject *keys = self->od_dict.ma_keys;
+    return self->od_resize_sentinel == keys && self->od_nodes_size == DK_SIZE(keys);
 }
 
 static OrderedDictNode *
-odict_find_node(OrderedDictObject *od, PyObject *key)
+odict_find_node_hash(OrderedDictObject *self, PyObject *key, Py_hash_t hash,
+                     Py_ssize_t *index_out)
+{
+    if (ODICT_EMPTY(self)) {
+        return NULL;
+    }
+    if (!odict_index_is_current(self) && odict_resize(self) < 0) {
+        return NULL;
+    }
+
+    size_t state = self->od_state;
+    PyObject *value;
+    Py_ssize_t index = _Py_dict_lookup(&self->od_dict, key, hash, &value);
+    if (index == DKIX_ERROR) {
+        return NULL;
+    }
+    if (state != self->od_state) {
+        PyErr_SetString(PyExc_RuntimeError, "OrderedDict mutated during lookup");
+        return NULL;
+    }
+    if (index < 0) {
+        return NULL;
+    }
+    /* A callback may have changed the representation without changing order. */
+    if (!odict_index_is_current(self) && odict_resize(self) < 0) {
+        return NULL;
+    }
+    if (index_out != NULL) {
+        *index_out = index;
+    }
+    return self->od_nodes[index];
+}
+
+static OrderedDictNode *
+odict_find_node(OrderedDictObject *od, PyObject *key, Py_ssize_t *index_out)
 {
     Py_hash_t hash = PyObject_Hash(key);
-    return hash == -1 ? NULL : odict_find_node_hash(od, key, hash);
+    return hash == -1 ? NULL : odict_find_node_hash(od, key, hash, index_out);
 }
 
 static void
@@ -282,11 +254,12 @@ odict_unlink_node(OrderedDictObject *od, OrderedDictNode *node)
 
 /* Remove the index entry, unlink the node, and release it. */
 static void
-odict_delete_node(OrderedDictObject *od, OrderedDictNode *node)
+odict_delete_node(OrderedDictObject *od, OrderedDictNode *node, Py_ssize_t index)
 {
-    size_t slot = odict_node_index_slot(od->od_nodes, od->od_capacity, node);
-    od->od_nodes[slot] = ODICT_NODE_DELETED;
-    --od->od_used;
+    if (odict_index_is_current(od)) {
+        assert(od->od_nodes[index] == node);
+        od->od_nodes[index] = NULL;
+    }
     odict_unlink_node(od, node);
     odictnode_dealloc(node);
 }
@@ -296,7 +269,8 @@ odict_clear_nodes(OrderedDictObject *od)
 {
     PyMem_Free(od->od_nodes);
     od->od_nodes = NULL;
-    od->od_capacity = od->od_fill = od->od_used = 0;
+    od->od_nodes_size = 0;
+    od->od_resize_sentinel = NULL;
 
     OrderedDictNode *node = ODICT_FIRST(od);
     ODICT_FIRST(od) = ODICT_LAST(od) = NULL;
@@ -476,8 +450,8 @@ odict_sizeof(PyObject *op, PyObject *Py_UNUSED(ignored))
         return NULL;
     }
     OrderedDictObject *od = ODICT_CAST(op);
-    PyObject *extra = PyLong_FromSize_t(od->od_capacity * sizeof(OrderedDictNode *) +
-                                      od->od_used * sizeof(OrderedDictNode));
+    PyObject *extra = PyLong_FromSize_t((size_t)od->od_nodes_size * sizeof(OrderedDictNode *) +
+                                      (size_t)od->od_dict.ma_used * sizeof(OrderedDictNode));
     PyObject *result = extra == NULL ? NULL : PyNumber_Add(size, extra);
     Py_XDECREF(extra);
     Py_DECREF(size);
@@ -544,12 +518,13 @@ OrderedDict_setdefault_impl(OrderedDictObject *self, PyObject *key,
  * and transfers a strong value reference to the caller.
  */
 static int
-odict_pop_query(OrderedDictObject *self, OrderedDictNode *node, PyObject *key, PyObject **value)
+odict_pop_query(OrderedDictObject *self, OrderedDictNode *node, Py_ssize_t index,
+                PyObject *key, PyObject **value)
 {
     assert(node != NULL);
     int status = PyDict_Pop((PyObject *)self, key, value);
     if (status == 1) {
-        odict_delete_node(self, node);
+        odict_delete_node(self, node, index);
     }
     return status;
 }
@@ -562,10 +537,11 @@ OrderedDict_pop_impl(OrderedDictObject *self, PyObject *key,
     if (odict_begin_mutation(self) < 0) {
         return NULL;
     }
-    OrderedDictNode *node = odict_find_node(self, key);
+    Py_ssize_t index;
+    OrderedDictNode *node = odict_find_node(self, key, &index);
     PyObject *value = NULL;
     if (node != NULL) {
-        if (odict_pop_query(self, node, key, &value) == 0) {
+        if (odict_pop_query(self, node, index, key, &value) == 0) {
             odict_key_error(key);
         }
     }
@@ -599,11 +575,13 @@ odict_pop_node_known_hash(OrderedDictObject *self, OrderedDictNode *node)
         }
         return NULL;
     }
+    Py_ssize_t index = odict_dict_find_entry(self->od_dict.ma_keys, key, hash);
+    assert(index >= 0);
     if (_PyDict_DelItem_KnownHash(mapping, key, hash) < 0) {
         Py_DECREF(value);
         return NULL;
     }
-    odict_delete_node(self, node);
+    odict_delete_node(self, node, index);
     return value;
 }
 
@@ -749,7 +727,7 @@ OrderedDict_move_to_end_impl(OrderedDictObject *self, PyObject *key, int last)
     }
     node = last ? ODICT_LAST(self) : ODICT_FIRST(self);
     if (key != ODICT_NODE_KEY(node)) {
-        node = odict_find_node(self, key);
+        node = odict_find_node(self, key, NULL);
         if (node == NULL) {
             if (!PyErr_Occurred())
                 odict_key_error(key);
@@ -858,7 +836,7 @@ odict_insert_node_before(OrderedDictObject *od, OrderedDictNode *node, OrderedDi
 static OrderedDictNode *
 odict_require_node(OrderedDictObject *self, PyObject *key)
 {
-    OrderedDictNode *node = odict_find_node(self, key);
+    OrderedDictNode *node = odict_find_node(self, key, NULL);
     if (node == NULL && !PyErr_Occurred()) {
         odict_key_error(key);
     }
@@ -889,7 +867,7 @@ odict_insert_relative_impl(OrderedDictObject *self, PyObject *anchor, PyObject *
     if (hash == -1) {
         return -1;
     }
-    if (odict_find_node_hash(self, key, hash) != NULL) {
+    if (odict_find_node_hash(self, key, hash, NULL) != NULL) {
         odict_key_error(key);
         return -1;
     }
@@ -973,7 +951,7 @@ odict_move_after(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 static PyObject *
 odict_neighbor_key(PyObject *op, PyObject *key, int previous)
 {
-    OrderedDictNode *node = odict_find_node(ODICT_CAST(op), key);
+    OrderedDictNode *node = odict_find_node(ODICT_CAST(op), key, NULL);
     if (node != NULL) {
         node = previous ? node->prev : node->next;
     }
@@ -1006,8 +984,8 @@ odict_swap(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
     if (!PyArg_ParseArray(args, nargs, "OO:swap", &first, &second) || odict_begin_mutation(od) < 0) {
         return NULL;
     }
-    OrderedDictNode *a = odict_find_node(od, first);
-    OrderedDictNode *b = a == NULL ? NULL : odict_find_node(od, second);
+    OrderedDictNode *a = odict_find_node(od, first, NULL);
+    OrderedDictNode *b = a == NULL ? NULL : odict_find_node(od, second, NULL);
     if (b == NULL) {
         od->od_busy = 0;
         if (!PyErr_Occurred()) {
@@ -1312,24 +1290,22 @@ static int
 odict_insert_hash(OrderedDictObject *od, PyObject *key, PyObject *value,
                   Py_hash_t hash, OrderedDictNode *next)
 {
-    if (odict_node_index_reserve(od) < 0) {
-        return -1;
-    }
     OrderedDictNode *node = PyMem_Malloc(sizeof(*node));
     if (node == NULL) {
         PyErr_NoMemory();
         return -1;
     }
-    if (odict_dict_setitem_known_hash((PyObject *)od, key, value, hash) < 0) {
+    Py_ssize_t used = od->od_dict.ma_used;
+    int status = odict_dict_setitem_known_hash((PyObject *)od, key, value, hash);
+    if (status < 0 || od->od_dict.ma_used == used) {
         PyMem_Free(node);
-        return -1;
+        return status;
     }
     node->key = Py_NewRef(key);
     node->hash = hash;
-    size_t slot = odict_node_index_insert_slot(od, hash);
-    od->od_fill += od->od_nodes[slot] == NULL;
-    od->od_nodes[slot] = node;
-    ++od->od_used;
+    if (odict_index_is_current(od)) {
+        od->od_nodes[od->od_dict.ma_keys->dk_nentries - 1] = node;
+    }
     odict_insert_node_before(od, node, next);
     return 0;
 }
@@ -1337,7 +1313,7 @@ odict_insert_hash(OrderedDictObject *od, PyObject *key, PyObject *value,
 static int
 odict_setitem_hash(PyObject *op, PyObject *key, PyObject *value, Py_hash_t hash)
 {
-    if (odict_find_node_hash(ODICT_CAST(op), key, hash) != NULL) {
+    if (odict_find_node_hash(ODICT_CAST(op), key, hash, NULL) != NULL) {
         return odict_dict_setitem_known_hash(op, key, value, hash);
     }
     return PyErr_Occurred() ? -1 : odict_insert_hash(ODICT_CAST(op), key, value, hash, NULL);
@@ -1363,11 +1339,12 @@ odict_delitem(PyObject *op, PyObject *key)
     if (odict_begin_mutation(od) < 0) {
         return -1;
     }
-    OrderedDictNode *node = odict_find_node(od, key);
+    Py_ssize_t index;
+    OrderedDictNode *node = odict_find_node(od, key, &index);
     PyObject *value = NULL;
     int result;
     if (node != NULL) {
-        result = odict_pop_query(od, node, key, &value);
+        result = odict_pop_query(od, node, index, key, &value);
     }
     else {
         result = PyErr_Occurred() ? -1 : 0;

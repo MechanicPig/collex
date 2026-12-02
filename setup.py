@@ -21,7 +21,11 @@ class BuildExt(build_ext):
 setup(
     cmdclass={'build_ext': BuildExt},
     ext_modules=[
-        Extension('collex._ordered', ['src/collex/ordered.c']),
+        Extension(
+            'collex._ordered',
+            ['src/collex/ordered.c'],
+            depends=['src/collex/ordered_315.h'],
+        ),
         Extension(
             'collex.identity._identity',
             [

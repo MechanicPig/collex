@@ -6,6 +6,19 @@ The current iteration workloads exhaust an iterator with `deque(iterator, maxlen
 
 The README timings use the native sources at `5e90bb1`. One run with CPython 3.15.2 and GCC 12.2.0 (`-O2`) under WSL2 used one pinned logical CPU, 30 calls per round, and the fastest of five rounds.
 
+## OrderedDict mirrored node index
+
+Compared the independent node table at `18a074c` with the mirrored index on CPython 3.15.2 under WSL2, using GCC 12.2.0 (`-O2 -Werror`) and one pinned logical CPU. Each timing is the median of nine alternating rounds with the same prebuilt object keys.
+
+| Workload at 10,000 entries | Standard library | Independent index | Mirrored index |
+| --- | ---: | ---: | ---: |
+| Shallow storage | 746,128 B | 877,216 B | 746,136 B |
+| Construct and discard | 515 µs | 387 µs | 393 µs |
+| Move a key to the front and back | 80 ns | 105 ns | 108 ns |
+| Insert and delete a temporary key | 83 ns | 78 ns | 88 ns |
+
+The mirrored index reports the currently allocated array. If the last insertion resized the backing dictionary, the array can still have its old capacity until the next node lookup. At 1,000 and 100,000 entries in this run, the mirrored index was within eight bytes of the standard library.
+
 ## IdentityDict construction from pairs
 
 Compared the `cb6401b` baseline with direct insertion for exact receivers, empty-slot probing during index rebuilds, and reuse of the entry index returned by lookup. CPython 3.15.2, GCC 12.2.0 (`-O2 -Werror`), WSL2, and one pinned logical CPU. The same process alternated between binaries using 10,000 prebuilt, shuffled pairs. Each value is the median of eleven rounds of 50 constructions followed by disposal.

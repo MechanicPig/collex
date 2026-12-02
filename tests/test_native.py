@@ -297,6 +297,23 @@ def test_ordered_relative_insertion_propagates_backing_lookup_error() -> None:
     assert list(mapping) == [first, second, 'anchor']
 
 
+def test_ordered_index_tracks_unicode_conversion_and_compaction() -> None:
+    mapping: OrderedDict[str | int, int] = OrderedDict((str(i), i) for i in range(5))
+    mapping.move_before('4', '0')
+    del mapping['1']
+    mapping.insert_after('4', 10, 10)
+    assert mapping.popitem(last=False) == ('4', 4)
+    assert mapping.pop(10) == 10
+    assert list(mapping) == ['0', '2', '3']
+
+    for i in range(11, 100):
+        mapping.insert_after('0', i, i)
+    assert mapping.peek_after('0') == 99
+    assert mapping.peek_before('2') == 11
+    assert list(mapping) == ['0', *range(99, 10, -1), '2', '3']
+    assert dict(dict.items(mapping)) == {'0': 0, '2': 2, '3': 3, **{i: i for i in range(11, 100)}}
+
+
 @pytest.mark.parametrize('populated', [False, True])
 @pytest.mark.parametrize('collision', [False, True])
 def test_ordered_delete_missing_key_hashes_once(populated: bool, collision: bool) -> None:
