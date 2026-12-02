@@ -106,8 +106,8 @@ See the [public API and complexity reference](docs/api.md) for operation semanti
 
 ## Benchmarks
 
-Development build on CPython 3.15.2, Linux x86-64 under WSL2, with GCC 12.2.0
-(`-O2`) and one pinned logical CPU. Both implementations receive the same prebuilt objects.
+Development builds on CPython 3.15.2, Linux x86-64 under WSL2, with GCC 12.2.0
+or 15.2.0 (`-O2`) and one pinned logical CPU. Both implementations receive the same prebuilt objects.
 Identity containers use object identity, while `dict` and `set` use equality.
 Ratios divide the displayed collex value by its standard-library reference.
 A ratio below 1.00× means less time or storage.
@@ -126,13 +126,14 @@ Iteration exhausts an explicit iterator with `deque(iterator, maxlen=0)`.
 | `IdentitySet` | `set` | Construct from a list | 73.7 µs | 73.2 µs | 0.99× |
 | `IdentitySet` | `set` | Membership test | 27 ns | 26 ns | 0.96× |
 | `IdentitySet` | `set` | Iterate members | 27.8 µs | 30.9 µs | 1.11× |
-| `OrderedDict` | `collections.OrderedDict` | Construct from pairs | 481.1 µs | 339.9 µs | 0.71× |
-| `OrderedDict` | `collections.OrderedDict` | Move key to front and back | 78 ns | 77 ns | 0.99× |
-| `OrderedDict` | `collections.OrderedDict` | Iterate keys | 78.1 µs | 24.5 µs | 0.31× |
+| `OrderedDict` | `collections.OrderedDict` | Construct from pairs | 431.9 µs | 356.9 µs | 0.83× |
+| `OrderedDict` | `collections.OrderedDict` | Move key to front and back | 79 ns | 79 ns | 1.00× |
+| `OrderedDict` | `collections.OrderedDict` | Iterate keys | 76.8 µs | 23.0 µs | 0.30× |
 
-The member-iteration and move rows were remeasured together with GCC 15.2.
-The iteration ratio varies with member type and build. See the
-[paired measurements](docs/benchmarks.md#set-iteration-and-ordered-movement).
+The OrderedDict rows use `d86a361` with GCC 15.2. See the
+[paired OrderedDict measurements](docs/benchmarks.md#ordereddict-packed-mutation-state).
+Set iteration varies with member type and build. See the
+[paired set measurements](docs/benchmarks.md#identityset-iteration).
 
 ### Shallow storage in bytes
 
@@ -146,7 +147,7 @@ and values. Each collex cell includes its ratio to the matching reference in the
 | `set` | 32,984 | 524,504 | 4,194,520 |
 | `IdentitySet` | 16,528 (0.50×) | 262,288 (0.50×) | 2,097,296 (0.50×) |
 | `collections.OrderedDict` | 85,400 | 746,128 | 10,540,176 |
-| `collex.OrderedDict` | 85,408 (1.00×) | 746,136 (1.00×) | 10,540,184 (1.00×) |
+| `collex.OrderedDict` | 85,400 (1.00×) | 746,128 (1.00×) | 10,540,176 (1.00×) |
 
 Run the benchmark from the source tree.
 

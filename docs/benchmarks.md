@@ -4,7 +4,23 @@ Run `uv run python benchmarks/containers.py` in each build. By default the bench
 
 The current iteration workloads exhaust an iterator with `deque(iterator, maxlen=0)`. The historical iteration figures below include collecting the elements into a list and should be compared only with measurements using that same workload.
 
-The README timings use CPython 3.15.2 under WSL2 with one pinned logical CPU, 30 calls per round, and the fastest of five rounds. The original rows used GCC 12.2.0. The member-iteration and move rows were remeasured with GCC 15.2.0 (`-O2 -Werror`) on an AMD Ryzen 7 8840HX.
+The README timings use CPython 3.15.2 under WSL2 with one pinned logical CPU, 30 calls per round, and the fastest of five rounds. The original rows used GCC 12.2.0. The IdentitySet member-iteration row and the OrderedDict rows were remeasured with GCC 15.2.0 (`-O2 -Werror`) on an AMD Ryzen 7 8840HX.
+
+## OrderedDict packed mutation state
+
+Compared `11a8b01`, `bb0af9f` (move argument parsing), and `d86a361` (packed mutation state and key renaming). All three extensions used GCC 15.2.0 with `-O2 -Werror` and ran in the same CPython 3.15.2 process on WSL2, pinned to logical CPU 0. Each column shows the medians of two runs with hash seeds 0 and 37. Each run interleaved the variants in randomized order over 11 rounds. Iteration exhausts the iterator with `deque(..., maxlen=0)`. Timed move batches make 130,000 round trips between the front and back, or 200,000 calls with the key already at the back.
+
+| Workload at 10,000 entries | `collections.OrderedDict` | `11a8b01` | `bb0af9f` | `d86a361` |
+| --- | ---: | ---: | ---: | ---: |
+| Move to front and back | 87.1 / 97.2 ns | 115.1 / 119.3 ns | 84.5 / 85.9 ns | 84.5 / 90.3 ns |
+| Move already-last key to the end | 26.9 / 29.1 ns | 40.4 / 46.3 ns | 29.2 / 27.1 ns | 27.6 / 29.1 ns |
+| Iterate keys | 84.6 / 81.0 µs | 26.7 / 25.5 µs | 23.7 / 24.2 µs | 24.0 / 23.7 µs |
+| Iterate items | 148.8 / 135.7 µs | 164.6 / 159.5 µs | 170.7 / 154.8 µs | 175.9 / 155.7 µs |
+| Shallow storage | 746,128 B | 746,136 B | 746,136 B | 746,128 B |
+
+The faster move argument parsing held up after packing the state. Changes between the final two revisions were small at 10,000 entries and varied between runs. At 100,000 entries, item iteration was 12% slower than `bb0af9f` in the first run and 2% faster in the second, with overlapping round ranges. These measurements compare revisions and do not isolate the cost of a single increment or mask. The final revision also saved eight bytes at 1,000 and 100,000 entries, matching the standard library's shallow size at all three tested sizes.
+
+On `d86a361`, renaming one string key back and forth took 132 / 128 ns at 1,000 entries, 140 / 151 ns at 10,000, and 183 / 174 ns at 100,000. These times include both calls and any backing-table rebuilds over each batch of 100,000 round trips.
 
 ## Set iteration and ordered movement
 
