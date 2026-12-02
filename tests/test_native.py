@@ -640,6 +640,33 @@ def test_ordered_keys_neighbors_and_swap() -> None:
     assert keyed.peek_before('2') == '3' and keyed.peek_after('2') == '1'
 
 
+@pytest.mark.parametrize('direction', ('before', 'after'))
+def test_ordered_neighbor_defaults(direction: str) -> None:
+    mapping: OrderedDict[object, int] = OrderedDict(a=1, b=2)
+    peek = mapping.peek_before if direction == 'before' else mapping.peek_after
+    endpoint, anchor, neighbor = ('a', 'b', 'a') if direction == 'before' else ('b', 'a', 'b')
+    fallback = object()
+    assert peek(anchor, fallback) == neighbor
+    assert peek(endpoint, fallback) is fallback
+    assert peek('missing', None) is None
+    with pytest.raises(KeyError) as error:
+        peek(endpoint)
+    assert error.value.args == (endpoint,)
+
+    class BrokenKey:
+        def __hash__(self) -> int:
+            raise KeyError('from hash')
+
+    with pytest.raises(KeyError, match='from hash'):
+        peek(BrokenKey(), fallback)
+
+    keyed = KeyedOrderedDict([1, 2], key=str)
+    keyed_peek = keyed.peek_before if direction == 'before' else keyed.peek_after
+    assert keyed_peek('missing', fallback) is fallback
+    with pytest.raises(KeyError):
+        keyed_peek('missing')
+
+
 def test_ordered_iteration_reuses_stored_hashes() -> None:
     calls = 0
 

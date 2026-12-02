@@ -949,7 +949,7 @@ odict_move_after(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 }
 
 static PyObject *
-odict_neighbor_key(PyObject *op, PyObject *key, int previous)
+odict_neighbor_key(PyObject *op, PyObject *key, PyObject *default_value, int previous)
 {
     OrderedDictNode *node = odict_find_node(ODICT_CAST(op), key, NULL);
     if (node != NULL) {
@@ -957,6 +957,9 @@ odict_neighbor_key(PyObject *op, PyObject *key, int previous)
     }
     if (node == NULL) {
         if (!PyErr_Occurred()) {
+            if (default_value != NULL) {
+                return Py_NewRef(default_value);
+            }
             odict_key_error(key);
         }
         return NULL;
@@ -965,15 +968,23 @@ odict_neighbor_key(PyObject *op, PyObject *key, int previous)
 }
 
 static PyObject *
-odict_peek_before(PyObject *op, PyObject *key)
+odict_peek_before(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 {
-    return odict_neighbor_key(op, key, 1);
+    PyObject *key, *default_value = NULL;
+    if (!PyArg_ParseArray(args, nargs, "O|O:peek_before", &key, &default_value)) {
+        return NULL;
+    }
+    return odict_neighbor_key(op, key, default_value, 1);
 }
 
 static PyObject *
-odict_peek_after(PyObject *op, PyObject *key)
+odict_peek_after(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 {
-    return odict_neighbor_key(op, key, 0);
+    PyObject *key, *default_value = NULL;
+    if (!PyArg_ParseArray(args, nargs, "O|O:peek_after", &key, &default_value)) {
+        return NULL;
+    }
+    return odict_neighbor_key(op, key, default_value, 0);
 }
 
 static PyObject *
@@ -1056,8 +1067,10 @@ static PyMethodDef odict_methods[] = {
      "Move an existing entry before anchor."},
     {"move_after", (PyCFunction)(void(*)(void))odict_move_after, METH_FASTCALL,
      "Move an existing entry after anchor."},
-    {"peek_before", odict_peek_before, METH_O, "Return the key preceding an existing key."},
-    {"peek_after", odict_peek_after, METH_O, "Return the key following an existing key."},
+    {"peek_before", (PyCFunction)(void(*)(void))odict_peek_before, METH_FASTCALL,
+     "Return the key preceding the anchor, or the default if missing."},
+    {"peek_after", (PyCFunction)(void(*)(void))odict_peek_after, METH_FASTCALL,
+     "Return the key following the anchor, or the default if missing."},
     {"swap", (PyCFunction)(void(*)(void))odict_swap, METH_FASTCALL,
      "Exchange the positions of two existing keys."},
     {NULL},

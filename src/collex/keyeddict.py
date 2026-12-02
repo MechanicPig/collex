@@ -192,11 +192,25 @@ class KeyedOrderedDict[KT, VT](KeyedDict[KT, VT]):
     def move_after(self, key: KT, anchor: KT, /) -> None:
         self._data.move_after(key, anchor)
 
-    def peek_before(self, anchor: KT, /) -> KT:
-        return self._data.peek_before(anchor)
+    @overload
+    def peek_before(self, anchor: KT, /) -> KT: ...
+    @overload
+    def peek_before[T](self, anchor: KT, default: T, /) -> KT | T: ...
 
-    def peek_after(self, anchor: KT, /) -> KT:
-        return self._data.peek_after(anchor)
+    def peek_before[T](self, anchor: KT, default: T | _MISSING = _MISSING, /) -> KT | T:
+        if default is _MISSING:
+            return self._data.peek_before(anchor)
+        return self._data.peek_before(anchor, default)
+
+    @overload
+    def peek_after(self, anchor: KT, /) -> KT: ...
+    @overload
+    def peek_after[T](self, anchor: KT, default: T, /) -> KT | T: ...
+
+    def peek_after[T](self, anchor: KT, default: T | _MISSING = _MISSING, /) -> KT | T:
+        if default is _MISSING:
+            return self._data.peek_after(anchor)
+        return self._data.peek_after(anchor, default)
 
     def swap(self, first: KT, second: KT, /) -> None:
         self._data.swap(first, second)
