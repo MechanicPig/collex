@@ -51,25 +51,25 @@ def _contains_folded(storage: Container[str], value: object, /) -> bool:
     return folded in storage
 
 
-def _iter_folded(values: Iterable[str]) -> Iterable[str]:
+def _iter_folded(iterable: Iterable[str]) -> Iterable[str]:
     """Fold lazily and propagate conversion errors, or reuse already folded storage."""
-    if isinstance(values, _CaseFoldSetOperations):
-        return values._data
+    if isinstance(iterable, _CaseFoldSetOperations):
+        return iterable._data
 
     # Create the iterator only when the set operation reaches this operand.
     def generator() -> Iterator[str]:
-        yield from map(_fold, values)
+        yield from map(_fold, iterable)
 
     return generator()
 
 
-def _iter_foldable(values: Iterable[object]) -> Iterable[str]:
+def _iter_foldable(iterable: Iterable[object]) -> Iterable[str]:
     """Fold lazily, skipping non-foldable values, or reuse already folded storage."""
-    if isinstance(values, _CaseFoldSetOperations):
-        return values._data
+    if isinstance(iterable, _CaseFoldSetOperations):
+        return iterable._data
 
     def generator() -> Iterator[str]:
-        for value in values:
+        for value in iterable:
             try:
                 folded = cast(_CaseFoldable, value).casefold()
             except AttributeError, TypeError:
@@ -79,11 +79,11 @@ def _iter_foldable(values: Iterable[object]) -> Iterable[str]:
     return generator()
 
 
-def _folded(values: Iterable[str]) -> _SetStorage:
+def _folded(iterable: Iterable[str]) -> _SetStorage:
     """Materialize strictly folded keys or return the existing folded storage."""
-    if isinstance(values, _CaseFoldSetOperations):
-        return values._data
-    return set(map(_fold, values))
+    if isinstance(iterable, _CaseFoldSetOperations):
+        return iterable._data
+    return set(map(_fold, iterable))
 
 
 class _CaseFoldSetOperations[S: _SetStorage](AbstractSet[str]):
