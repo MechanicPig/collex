@@ -1,16 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-03
 
-- Accept an optional default in `peek_before()` and `peek_after()` on both ordered mappings.
+### Ordered and derived-key mappings
 
-- Forward sequence concatenation (`+`) and repetition (`*`) through `SequenceProxy`, including reflected operations. Reject `+=` and `*=` on the proxy.
-- Delegate `SequenceProxy` comparisons and hashing to the backing sequence.
-- Raise `TypeError` for `|=`, `&=`, `-=`, and `^=` with a `SetProxy` on the left.
-- Preserve nesting in sequence and set proxies and delegate one layer per operation.
-- Pass the original other operand to the wrapped sequence or set during comparison.
-- Expose a live, read-only mapping view through `KeyedDict.mapping` and `KeyedOrderedDict.mapping`.
-- Rename the derived-key mapping constructor's `values` parameter to `other`. The constructor sets the key function and allocates storage in `__new__`. Calling `__init__` again updates the existing storage using the original key function. Pickles that reconstruct these mappings without passing `key` require the previous version.
+- `OrderedDict` and `KeyedOrderedDict` accept a positional default in `peek_before()` and `peek_after()` when the anchor or adjacent key is missing.
+- `KeyedDict.mapping` and `KeyedOrderedDict.mapping` expose live, read-only views of their derived-key mappings.
+- The derived-key constructors rename the `values` keyword to `other`. Construction fixes the key function and allocates storage in `__new__`. Calling `__init__` again updates the existing mapping using the original key function. Load pickles that reconstruct these mappings without `key` with the version that created them.
+
+### Read-only proxies
+
+- `SequenceProxy` delegates concatenation, repetition, comparisons, and hashing to its backing sequence. Concatenation and repetition also support reflected operations.
+- `SequenceProxy` rejects `+=` and `*=`. `SetProxy` rejects `|=`, `&=`, `-=`, and `^=` on the proxy.
+- Sequence and set proxies retain nested wrappers in `repr()` and unwrap one layer per binary operation. Comparisons pass the other operand to the backing object as supplied.
+
+### Performance and typing
+
+- Speed up `IdentityDict` and `IdentitySet` construction from exact lists and tuples. `IdentityDict` also reuses lookup results during insertion and simplifies index rebuilds. `IdentitySet` writes back the iterator cursor once per scan.
+- Reduce `OrderedDict` node-index storage by mirroring the CPython 3.15 dictionary index. The first node lookup after a backing-dict resize can rebuild the index.
+- Align mapping type parameters and `OrderedDict.fromkeys()` overloads with typeshed, and match native identity view names and proxy finality in the stubs.
+- Document the container timings and memory costs relative to the standard library. Iteration benchmarks now exhaust iterators without collecting results into a list.
 
 ## 0.1.1 - 2026-12-01
 
