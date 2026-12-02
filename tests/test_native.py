@@ -41,6 +41,31 @@ def test_ordered_dict_relative_order() -> None:
     assert list(mapping) == ['d', 'b']
 
 
+def test_ordered_move_to_end_preserves_argument_and_truth_conversion() -> None:
+    mapping = OrderedDict(a=1, b=2, c=3)
+    mapping.move_to_end('b', False)
+    assert list(mapping) == ['b', 'a', 'c']
+    mapping.move_to_end('b')
+    assert list(mapping) == ['a', 'c', 'b']
+    mapping.move_to_end(key='b', last=False)
+    assert list(mapping) == ['b', 'a', 'c']
+    mapping.move_to_end(key='b')
+    assert list(mapping) == ['a', 'c', 'b']
+
+    class BrokenTruth:
+        def __bool__(self) -> bool:
+            raise LookupError('invalid last')
+
+    last = cast(bool, BrokenTruth())
+    with pytest.raises(LookupError, match='invalid last'):
+        mapping.move_to_end('b', last)
+    with pytest.raises(LookupError, match='invalid last'):
+        mapping.move_to_end('b', last=last)
+    with pytest.raises(TypeError):
+        mapping.move_to_end('b', **{'last\0': False})
+    assert list(mapping) == ['a', 'c', 'b']
+
+
 def test_ordered_dict_update_applies_positional_items_before_keywords() -> None:
     mapping = OrderedDict(a=1)
     mapping.update([('b', 2), ('c', 3)], **{'b': 4, 'd': 5})

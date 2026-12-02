@@ -4,7 +4,37 @@ Run `uv run python benchmarks/containers.py` in each build. By default the bench
 
 The current iteration workloads exhaust an iterator with `deque(iterator, maxlen=0)`. The historical iteration figures below include collecting the elements into a list and should be compared only with measurements using that same workload.
 
-The README timings use the development build on CPython 3.15.2 and GCC 12.2.0 under WSL2, with one pinned logical CPU, 30 calls per round, and the fastest of five rounds.
+The README timings use CPython 3.15.2 under WSL2 with one pinned logical CPU, 30 calls per round, and the fastest of five rounds. The original rows used GCC 12.2.0. The member-iteration and move rows were remeasured with GCC 15.2.0 (`-O2 -Werror`) on an AMD Ryzen 7 8840HX.
+
+## Set iteration and ordered movement
+
+The paired measurements loaded the baseline extensions from `11a8b01` and the revised extensions in one CPython 3.15.2 process under WSL2. Both extensions were compiled with GCC 15.2.0 (`-O2 -Werror`). Each workload alternated the built-in and extension variants in randomized order on logical CPU 0. The figures below are medians of nine rounds at 10,000 entries. Rounds exhaust 60 set iterators or call the move workload 100,000 times (120,000 for endpoint controls). Each set variant begins with the same members. The sparse case removes every other member from a populated set before timing.
+
+### IdentitySet iteration
+
+| Members or layout | `set`, seed 0 | `IdentitySet`, seed 0 | `set`, seed 37 | `IdentitySet`, seed 37 |
+| --- | ---: | ---: | ---: | ---: |
+| Distinct `object()` | 32.0 µs | 31.0 µs | 29.2 µs | 30.8 µs |
+| Half removed, `object()` | 23.8 µs | 23.0 µs | 23.6 µs | 23.0 µs |
+| Integers | 30.4 µs | 30.3 µs | 30.4 µs | 30.1 µs |
+| Strings | 40.3 µs | 30.9 µs | 40.5 µs | 30.5 µs |
+| One-element tuples | 34.5 µs | 31.0 µs | 34.4 µs | 31.2 µs |
+
+Both iterators visit table slots, skipping empty and deleted entries, and take a new reference to each member. They do no hashing or key comparison during iteration. The `object()` inputs produced the same iteration order in both containers and the same table capacity. The remaining spread in that case is therefore outside hash computation and the order of object accesses. Different key types change the placement of entries during construction. Strings and tuples showed a larger cost for the native table in this test, especially at 100,000 entries. The measurements do not isolate the contributions of branch prediction and cache misses.
+
+Three local iterator variants were tested. Rewriting the loop to skip empty slots first made GCC 15.2 reload the key and compare the loop bound again on each hit. With 100,000 objects it took about 304 µs versus 277 µs for the existing scan. Adding a separate loop for tables with no deletions took about 300 µs versus 279 µs in a second paired run. Moving exhaustion and mutation-error code out of the hot function changed 1,000-object timings more than 10,000-object timings and gave no consistent win across the other inputs. The production iterator and table layout are unchanged.
+
+### OrderedDict movement
+
+| Workload | `collections.OrderedDict` | collex before | collex revised |
+| --- | ---: | ---: | ---: |
+| Move twice, `last=False` then default | 75.2 ns | 101.4 ns | 73.3 ns |
+| Move twice, positional `False` then default | 67.4 ns | 93.3 ns | 67.9 ns |
+| Already at the end, positional key | 27.1 ns | 40.1 ns | 27.7 ns |
+| Already at the end, `last=True` | 37.9 ns | 54.3 ns | 35.4 ns |
+| Already at the end, `key=key` | 36.5 ns | 47.8 ns | 47.8 ns |
+
+The move workload alternates the same key between the front and back. In the endpoint controls the key is already last, so the implementation returns without hashing or relinking. The old gap remains even on those controls. CPython uses Argument Clinic's specialized argument unpacking, while collex previously always used the general format-string parser. The revised wrapper directly handles one or two positional arguments and a positional key with the single `last` keyword. Other forms still use the general parser, as the `key=key` control shows. Lookup, mutation guards and relinking stay on the same path.
 
 ## Identity container construction from sequences
 

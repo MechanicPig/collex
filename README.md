@@ -125,10 +125,14 @@ Iteration exhausts an explicit iterator with `deque(iterator, maxlen=0)`.
 | `IdentityDict` | `dict` | Iterate items | 40.4 µs | 107.1 µs | 2.65× |
 | `IdentitySet` | `set` | Construct from a list | 73.7 µs | 73.2 µs | 0.99× |
 | `IdentitySet` | `set` | Membership test | 27 ns | 26 ns | 0.96× |
-| `IdentitySet` | `set` | Iterate members | 28.8 µs | 34.7 µs | 1.20× |
+| `IdentitySet` | `set` | Iterate members | 27.8 µs | 30.9 µs | 1.11× |
 | `OrderedDict` | `collections.OrderedDict` | Construct from pairs | 481.1 µs | 339.9 µs | 0.71× |
-| `OrderedDict` | `collections.OrderedDict` | Move key to front and back | 76 ns | 100 ns | 1.32× |
+| `OrderedDict` | `collections.OrderedDict` | Move key to front and back | 78 ns | 77 ns | 0.99× |
 | `OrderedDict` | `collections.OrderedDict` | Iterate keys | 78.1 µs | 24.5 µs | 0.31× |
+
+The member-iteration and move rows were remeasured together with GCC 15.2.
+The iteration ratio varies with member type and build. See the
+[paired measurements](docs/benchmarks.md#set-iteration-and-ordered-movement).
 
 ### Shallow storage in bytes
 

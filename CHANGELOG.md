@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Reduce `OrderedDict.move_to_end()` argument parsing overhead for positional calls and calls with a positional key and `last=`.
+
 ## 0.2.0 - 2026-12-03
 
 ### Ordered and derived-key mappings

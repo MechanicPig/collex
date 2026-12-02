@@ -801,9 +801,27 @@ static PyObject *
 odict_move_to_end(PyObject *op, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnames)
 {
     PyObject *key;
+    PyObject *last_arg = NULL;
     int last = 1;
-    static const char *const keywords[] = {"key", "last", NULL};
-    if (!PyArg_ParseArrayAndKeywords(args, nargs, kwnames, "O|p:move_to_end", keywords, &key, &last)) {
+    if (kwnames == NULL && (nargs == 1 || nargs == 2)) {
+        key = args[0];
+        if (nargs == 2) {
+            last_arg = args[1];
+        }
+    }
+    else if (nargs == 1 && kwnames != NULL && PyTuple_GET_SIZE(kwnames) == 1 &&
+             PyUnicode_EqualToUTF8AndSize(PyTuple_GET_ITEM(kwnames, 0), "last", 4)) {
+        key = args[0];
+        last_arg = args[1];
+    }
+    else {
+        static const char *const keywords[] = {"key", "last", NULL};
+        if (!PyArg_ParseArrayAndKeywords(args, nargs, kwnames, "O|p:move_to_end",
+                                        keywords, &key, &last)) {
+            return NULL;
+        }
+    }
+    if (last_arg != NULL && (last = PyObject_IsTrue(last_arg)) < 0) {
         return NULL;
     }
     OrderedDictObject *self = ODICT_CAST(op);
