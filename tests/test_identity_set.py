@@ -14,6 +14,7 @@ from collex import IdentityDict, IdentitySet, SetProxy
 def test_identity_set_keeps_equal_unhashable_objects_separate() -> None:
     first, second, missing = [1], [1], [1]
     values = IdentitySet([first, second, first])
+    assert issubclass(IdentitySet, MutableSet)
     assert isinstance(values, MutableSet)
     assert len(values) == 2
     assert first in values and second in values and missing not in values

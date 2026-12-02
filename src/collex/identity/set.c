@@ -1645,21 +1645,11 @@ static PyTypeObject IdentitySetType = {
 };
 
 int
-idset_ready(PyObject *module, PyObject *abc)
+idset_ready(PyObject *module)
 {
     if (PyType_Ready(&IdentitySetIteratorType) < 0 ||
         PyModule_AddType(module, &IdentitySetType) < 0) {
         return -1;
     }
-    PyObject *base = PyObject_GetAttrString(abc, "MutableSet");
-    if (base == NULL) {
-        return -1;
-    }
-    PyObject *result = PyObject_CallMethod(base, "register", "O", &IdentitySetType);
-    Py_DECREF(base);
-    if (result == NULL) {
-        return -1;
-    }
-    Py_DECREF(result);
     return 0;
 }

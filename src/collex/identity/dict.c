@@ -1101,25 +1101,10 @@ PyInit__identity(void)
     if (module == NULL) {
         return NULL;
     }
-    PyObject *abc = PyImport_ImportModule("collections.abc");
-    if (abc == NULL || PyModule_AddType(module, &IdentityDictType) < 0 ||
-        iddict_views_ready(abc) < 0 || idset_ready(module, abc) < 0) {
-        Py_XDECREF(abc);
+    if (PyModule_AddType(module, &IdentityDictType) < 0 ||
+        iddict_views_ready(module) < 0 || idset_ready(module) < 0) {
         Py_DECREF(module);
         return NULL;
     }
-    PyObject *mapping = PyObject_GetAttrString(abc, "MutableMapping");
-    Py_DECREF(abc);
-    if (mapping == NULL) {
-        Py_DECREF(module);
-        return NULL;
-    }
-    PyObject *registered = PyObject_CallMethod(mapping, "register", "O", &IdentityDictType);
-    Py_DECREF(mapping);
-    if (registered == NULL) {
-        Py_DECREF(module);
-        return NULL;
-    }
-    Py_DECREF(registered);
     return module;
 }

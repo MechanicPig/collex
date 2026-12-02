@@ -13,6 +13,6 @@ PyObject *idsetlike_symmetric_difference(PyObject *left, PyObject *right);
 PyObject *idsetlike_richcompare(PyObject *left, PyObject *right, int op);
 /* The receiver uses identity semantics. The other operand may be any iterable. */
 PyObject *idsetlike_isdisjoint(PyObject *self, PyObject *other);
-int idset_ready(PyObject *, PyObject *);
+int idset_ready(PyObject *);
 
 #endif

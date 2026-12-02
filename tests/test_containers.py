@@ -1,5 +1,13 @@
 import operator
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import (
+    Callable,
+    ItemsView,
+    Iterable,
+    Iterator,
+    KeysView,
+    MutableMapping,
+    ValuesView,
+)
 from dataclasses import dataclass
 from types import NotImplementedType
 
@@ -20,6 +28,11 @@ def test_identity_dict_keeps_equal_unhashable_keys_separate() -> None:
     first: list[int] = [1]
     second = first.copy()
     values = IdentityDict(((first, 'first'), (second, 'second')))
+    assert issubclass(IdentityDict, MutableMapping)
+    assert isinstance(values, MutableMapping)
+    assert isinstance(values.keys(), KeysView)
+    assert isinstance(values.items(), ItemsView)
+    assert isinstance(values.values(), ValuesView)
     assert list(map(id, values)) == [id(first), id(second)]
     assert values.get(first.copy()) is None
     assert values[first] == 'first'

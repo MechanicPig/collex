@@ -598,34 +598,13 @@ iddictview_new(IdentityDictObject *mapping, enum iddictview_kind kind)
 }
 
 int
-iddict_views_ready(PyObject *abc)
+iddict_views_ready(PyObject *module)
 {
-    if (PyType_Ready(&IdentityIteratorType) < 0) {
+    if (PyType_Ready(&IdentityIteratorType) < 0 ||
+        PyModule_AddType(module, &IdentityKeysType) < 0 ||
+        PyModule_AddType(module, &IdentityItemsType) < 0 ||
+        PyModule_AddType(module, &IdentityValuesType) < 0) {
         return -1;
-    }
-    struct {
-        PyTypeObject *type;
-        const char *name;
-    } registrations[] = {
-        {&IdentityKeysType, "KeysView"},
-        {&IdentityItemsType, "ItemsView"},
-        {&IdentityValuesType, "ValuesView"},
-    };
-    for (size_t i = 0; i < Py_ARRAY_LENGTH(registrations); ++i) {
-        PyTypeObject *type = registrations[i].type;
-        if (PyType_Ready(type) < 0) {
-            return -1;
-        }
-        PyObject *base = PyObject_GetAttrString(abc, registrations[i].name);
-        if (base == NULL) {
-            return -1;
-        }
-        PyObject *result = PyObject_CallMethod(base, "register", "O", type);
-        Py_DECREF(base);
-        if (result == NULL) {
-            return -1;
-        }
-        Py_DECREF(result);
     }
     return 0;
 }
