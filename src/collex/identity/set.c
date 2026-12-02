@@ -42,12 +42,17 @@ idset_key_is_active(PyObject *key)
 static inline PyObject **
 idset_next(IdentitySetObject *self, Py_ssize_t *pos)
 {
-    while (*pos <= self->mask) {
-        PyObject **slot = &self->table[(*pos)++];
+    Py_ssize_t i = *pos;
+    Py_ssize_t mask = self->mask;
+    PyObject **table = self->table;
+    for (; i <= mask; ++i) {
+        PyObject **slot = &table[i];
         if (idset_key_is_active(*slot)) {
+            *pos = i + 1;
             return slot;
         }
     }
+    *pos = i;
     return NULL;
 }
 
