@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `OrderedDict.rename_key(old, new)` to change a key while preserving its value and position.
 - Reduce `OrderedDict.move_to_end()` argument parsing overhead for positional calls and calls with a positional key and `last=`.
 
 ## 0.2.0 - 2026-12-03

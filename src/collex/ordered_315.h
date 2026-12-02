@@ -31,7 +31,8 @@ odict_dict_index_at(const PyDictKeysObject *keys, size_t slot)
 /* Find a canonical node key by identity, without hashing or comparing Python
    objects. The key has the stored hash and the caller holds the GIL. */
 static Py_ssize_t
-odict_dict_find_entry(PyDictKeysObject *keys, PyObject *key, Py_hash_t hash)
+odict_dict_find_entry_at(PyDictKeysObject *keys, PyObject *key, Py_hash_t hash,
+                        size_t *slot_out)
 {
     size_t perturb = (size_t)hash;
     size_t mask = (size_t)DK_SIZE(keys) - 1;
@@ -53,11 +54,51 @@ odict_dict_find_entry(PyDictKeysObject *keys, PyObject *key, Py_hash_t hash)
             PyObject *stored = entries != NULL ?
                                entries[index].me_key : unicode_entries[index].me_key;
             if (stored == key) {
+                if (slot_out != NULL) {
+                    *slot_out = slot;
+                }
                 return index;
             }
         }
         perturb >>= 5;
         slot = (slot * 5 + perturb + 1) & mask;
+    }
+}
+
+static Py_ssize_t
+odict_dict_find_entry(PyDictKeysObject *keys, PyObject *key, Py_hash_t hash)
+{
+    return odict_dict_find_entry_at(keys, key, hash, NULL);
+}
+
+/* Remove a live canonical entry from a combined table. The caller retains
+   both objects across the deletion and notifies watchers after updating order. */
+static void
+odict_dict_remove_slot(PyDictObject *dict, size_t slot, Py_ssize_t index)
+{
+    PyDictKeysObject *keys = dict->ma_keys;
+    assert(dict->ma_values == NULL);
+    assert(odict_dict_index_at(keys, slot) == index);
+    dict->ma_used--;
+    keys->dk_version = 0;
+    switch (keys->dk_log2_index_bytes - keys->dk_log2_size) {
+        case 0: ((int8_t *)keys->dk_indices)[slot] = DKIX_DUMMY; break;
+        case 1: ((int16_t *)keys->dk_indices)[slot] = DKIX_DUMMY; break;
+#if SIZEOF_VOID_P > 4
+        case 3: ((int64_t *)keys->dk_indices)[slot] = DKIX_DUMMY; break;
+#endif
+        default: ((int32_t *)keys->dk_indices)[slot] = DKIX_DUMMY; break;
+    }
+    if (DK_IS_UNICODE(keys)) {
+        PyDictUnicodeEntry *entry = &DK_UNICODE_ENTRIES(keys)[index];
+        Py_CLEAR(entry->me_key);
+        Py_CLEAR(entry->me_value);
+    }
+    else {
+        PyDictKeyEntry *entry = &DK_ENTRIES(keys)[index];
+        Py_CLEAR(entry->me_key);
+        Py_CLEAR(entry->me_value);
+        entry->me_hash = 0;
     }
 }
 

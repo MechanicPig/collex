@@ -1017,6 +1017,86 @@ odict_peek_after(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 }
 
 static PyObject *
+odict_rename_key(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
+{
+    PyObject *old_key, *new_key;
+    OrderedDictObject *self = ODICT_CAST(op);
+    if (!PyArg_ParseArray(args, nargs, "OO:rename_key", &old_key, &new_key) ||
+        odict_begin_mutation(self) < 0) {
+        return NULL;
+    }
+
+    PyObject *value = NULL;
+    PyObject *removed_key = NULL;
+    PyObject *result = NULL;
+    OrderedDictNode *node = odict_require_node(self, old_key);
+    if (node == NULL) {
+        goto done;
+    }
+    Py_hash_t hash = PyObject_Hash(new_key);
+    if (hash == -1) {
+        goto done;
+    }
+    OrderedDictNode *existing = odict_find_node_hash(self, new_key, hash, NULL);
+    if (existing != NULL) {
+        if (existing == node) {
+            result = Py_None;
+        }
+        else {
+            odict_key_error(new_key);
+        }
+        goto done;
+    }
+    if (PyErr_Occurred()) {
+        goto done;
+    }
+    value = odict_dict_value_ref(op, node->key, node->hash);
+    if (value == NULL) {
+        if (!PyErr_Occurred()) {
+            odict_key_error(old_key);
+        }
+        goto done;
+    }
+
+    /* A second lookup can change its answer if equality is stateful. Never
+       overwrite an existing value, even if preflight found no conflict. */
+    int status = PyDict_SetDefaultRef(op, new_key, value, NULL);
+    if (status != 0) {
+        if (status > 0) {
+            odict_key_error(new_key);
+        }
+        goto done;
+    }
+
+    /* Insertion can resize. From here until both structures agree, use only
+       canonical identity and cached hashes, with no callbacks or allocation. */
+    PyDictKeysObject *keys = self->od_dict.ma_keys;
+    size_t slot = 0;
+    Py_ssize_t old_index = odict_dict_find_entry_at(keys, node->key, node->hash, &slot);
+    assert(old_index >= 0);
+    Py_ssize_t new_index = keys->dk_nentries - 1;
+    hash = DK_IS_UNICODE(keys) ? PyUnstable_Unicode_GET_CACHED_HASH(new_key) :
+                               DK_ENTRIES(keys)[new_index].me_hash;
+    removed_key = node->key;
+    odict_dict_remove_slot(&self->od_dict, slot, old_index);
+    node->key = Py_NewRef(new_key);
+    node->hash = hash;
+    if (odict_index_is_current(self)) {
+        self->od_nodes[old_index] = NULL;
+        self->od_nodes[new_index] = node;
+    }
+    self->od_state += 1 << 1;
+    _PyDict_NotifyEvent(PyDict_EVENT_DELETED, &self->od_dict, removed_key, NULL);
+    result = Py_None;
+
+done:
+    odict_end_mutation(self);
+    Py_XDECREF(value);
+    Py_XDECREF(removed_key);
+    return Py_XNewRef(result);
+}
+
+static PyObject *
 odict_swap(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *first, *second;
@@ -1100,6 +1180,8 @@ static PyMethodDef odict_methods[] = {
      "Return the key preceding the anchor, or the default if missing."},
     {"peek_after", (PyCFunction)(void(*)(void))odict_peek_after, METH_FASTCALL,
      "Return the key following the anchor, or the default if missing."},
+    {"rename_key", (PyCFunction)(void(*)(void))odict_rename_key, METH_FASTCALL,
+     "rename_key($self, old, new, /)\n--\n\nRename a key without moving its entry."},
     {"swap", (PyCFunction)(void(*)(void))odict_swap, METH_FASTCALL,
      "Exchange the positions of two existing keys."},
     {NULL},

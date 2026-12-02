@@ -287,6 +287,93 @@ def test_ordered_iterators_ignore_mutation_guard_without_order_change() -> None:
     assert list(iterators[1]) == ['a', 'b']
 
 
+def test_ordered_rename_key_preserves_value_and_position() -> None:
+    value = object()
+    mapping: OrderedDict[str | int, object] = OrderedDict([('a', 1), ('b', value), ('c', 3)])
+    it = iter(mapping)
+    mapping.rename_key('b', 0)
+    with pytest.raises(RuntimeError, match='mutated during iteration'):
+        next(it)
+    assert list(mapping) == ['a', 0, 'c']
+    assert mapping[0] is value
+    assert mapping.peek_after('a') == 0
+    assert list(reversed(mapping)) == ['c', 0, 'a']
+    assert 'b' not in mapping
+
+    it = iter(mapping)
+    mapping.rename_key(0, 0)
+    for old, new, missing in [('missing', 0, 'missing'), ('a', 0, 0)]:
+        with pytest.raises(KeyError) as error:
+            mapping.rename_key(old, new)
+        assert error.value.args == (missing,)
+    assert list(it) == ['a', 0, 'c']
+    assert mapping.pop(0) is value
+
+
+def test_ordered_rename_key_across_backing_table_rebuilds() -> None:
+    mapping = OrderedDict(a=1, b=2, c=3)
+    old = 'b'
+    for i in range(100):
+        new = f'key{i}'
+        mapping.rename_key(old, new)
+        assert list(mapping.items()) == [('a', 1), (new, 2), ('c', 3)]
+        assert mapping.peek_before(new) == 'a'
+        assert mapping.peek_after(new) == 'c'
+        old = new
+
+
+@pytest.mark.parametrize('callback', ['hash', 'eq'])
+def test_ordered_rename_key_rejects_reentrant_mutation(callback: str) -> None:
+    mapping: OrderedDict[object, int] = OrderedDict()
+
+    class ExistingKey:
+        def __hash__(self) -> int:
+            return 42
+
+        def __eq__(self, other: object) -> bool:
+            if callback == 'eq':
+                mapping.clear()
+            return self is other
+
+    class NewKey:
+        def __hash__(self) -> int:
+            if callback == 'hash':
+                mapping.clear()
+            return 42
+
+    existing = ExistingKey()
+    mapping[existing] = 1
+    mapping['old'] = 2
+    with pytest.raises(RuntimeError, match='reentrant mutation'):
+        mapping.rename_key('old', NewKey())
+    assert list(mapping.items()) == [(existing, 1), ('old', 2)]
+    mapping.rename_key('old', 'new')
+    assert list(mapping.items()) == [(existing, 1), ('new', 2)]
+
+
+def test_ordered_rename_key_does_not_overwrite_on_changing_equality() -> None:
+    class NewKey:
+        calls = 0
+
+        def __hash__(self) -> int:
+            self.calls += 1
+            return 42
+
+    class ExistingKey:
+        def __hash__(self) -> int:
+            return 42
+
+        def __eq__(self, other: object) -> bool:
+            return isinstance(other, NewKey) and other.calls > 1
+
+    existing, new = ExistingKey(), NewKey()
+    mapping: OrderedDict[object, int] = OrderedDict([(existing, 1), ('old', 2)])
+    with pytest.raises(KeyError) as error:
+        mapping.rename_key('old', new)
+    assert error.value.args[0] is new
+    assert list(mapping.items()) == [(existing, 1), ('old', 2)]
+
+
 def test_ordered_relative_insertion_keeps_position_across_index_growth() -> None:
     mapping: OrderedDict[int, int] = OrderedDict()
     with pytest.raises(KeyError) as error:
