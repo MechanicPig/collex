@@ -272,6 +272,21 @@ def test_ordered_relative_operations_guard_callbacks(callback: str) -> None:
     assert list(mapping) == [anchor, 'tail']
 
 
+def test_ordered_iterators_ignore_mutation_guard_without_order_change() -> None:
+    mapping: OrderedDict[object, int] = OrderedDict([('a', 1), ('b', 2)])
+    iterators = [iter(mapping)]
+
+    class MissingKey:
+        def __hash__(self) -> int:
+            assert next(iterators[0]) == 'a'
+            iterators.append(iter(mapping))
+            return hash('missing')
+
+    assert mapping.pop(MissingKey(), None) is None
+    assert list(iterators[0]) == ['b']
+    assert list(iterators[1]) == ['a', 'b']
+
+
 def test_ordered_relative_insertion_keeps_position_across_index_growth() -> None:
     mapping: OrderedDict[int, int] = OrderedDict()
     with pytest.raises(KeyError) as error:
