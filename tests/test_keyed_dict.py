@@ -1,5 +1,6 @@
 """Derived-key invariants with ordinary mapping writes."""
 
+import pickle
 from collections import UserDict
 from collections.abc import Mapping, MutableMapping
 from copy import copy, deepcopy
@@ -10,6 +11,26 @@ import pytest
 from collex import KeyedDict, KeyedOrderedDict, MappingProxy
 
 type _Item = tuple[str, int]
+
+
+@pytest.mark.parametrize('mapping_type', (KeyedDict, KeyedOrderedDict))
+def test_init_updates_the_storage_created_by_new(mapping_type: type[KeyedDict[str, _Item]]) -> None:
+    projection = itemgetter(0)
+    values = mapping_type.__new__(mapping_type, key=projection)
+    view = values.keyed
+    assert values.key is projection and not view
+
+    values.__init__([('a', 1), ('b', 2)], key=projection)
+    values.__init__([('a', 3), ('c', 4)], key=projection)
+    assert list(view.items()) == [('a', ('a', 3)), ('b', ('b', 2)), ('c', ('c', 4))]
+
+    with pytest.raises(TypeError, match='Cannot change the key function'):
+        values.__init__([('d', 5)], key=lambda value: value[0].upper())
+    assert values.key is projection and list(view) == ['a', 'b', 'c']
+
+    restored = pickle.loads(pickle.dumps(values))
+    assert type(restored) is mapping_type and restored == values
+    assert restored.key(('d', 5)) == 'd'
 
 
 @pytest.mark.parametrize('mapping_type', (KeyedDict, KeyedOrderedDict))

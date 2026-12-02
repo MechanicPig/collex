@@ -15,6 +15,24 @@ class KeyedDict[KT, VT](Mapping[KT, VT]):
     Values must retain the same derived key while stored.
     """
 
+    _key: Callable[[VT], KT]
+
+    @overload
+    def __new__(cls, values: KeyedDict[Any, VT], *, key: Callable[[VT], KT]) -> Self: ...
+
+    @overload
+    def __new__(cls, values: Iterable[VT] = (), *, key: Callable[[VT], KT]) -> Self: ...
+
+    def __new__(
+        cls, *args: object, key: Callable[[VT], KT] | _MISSING = _MISSING, **kwargs: object
+    ) -> Self:
+        self = super().__new__(cls)
+        # Pickle and deepcopy restore the key function from instance state.
+        if key is not _MISSING:
+            self._key = key
+        self._init_data()
+        return self
+
     @overload
     def __init__(self, values: KeyedDict[Any, VT], *, key: Callable[[VT], KT]) -> None: ...
 
@@ -24,12 +42,13 @@ class KeyedDict[KT, VT](Mapping[KT, VT]):
     def __init__(
         self, values: Iterable[VT] | KeyedDict[Any, VT] = (), *, key: Callable[[VT], KT]
     ) -> None:
-        self._key = key
-        self._data = self._new_data()
+        if self._key is not key:
+            raise TypeError('Cannot change the key function of an initialized mapping.')
         self.update(values)
 
-    def _new_data(self) -> dict[KT, VT] | OrderedDict[KT, VT]:
-        return {}
+    def _init_data(self) -> None:
+        data: dict[KT, VT] = {}
+        self._data = data
 
     @property
     def key(self) -> Callable[[VT], KT]:
@@ -154,8 +173,8 @@ class KeyedOrderedDict[KT, VT](KeyedDict[KT, VT]):
 
     _data: OrderedDict[KT, VT]
 
-    def _new_data(self) -> OrderedDict[KT, VT]:
-        return OrderedDict()
+    def _init_data(self) -> None:
+        self._data = OrderedDict()
 
     def popitem(self, last: bool = True) -> tuple[KT, VT]:
         return self._data.popitem(last)
