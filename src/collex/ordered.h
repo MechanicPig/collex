@@ -2,8 +2,8 @@
  * The index reader and perturbation probe follow Objects/dictobject.c.
  * Copyright and license notices are in LICENSE.cpython.
  */
-#ifndef COLLEX_ORDERED_315_H
-#define COLLEX_ORDERED_315_H
+#ifndef COLLEX_ORDERED_H
+#define COLLEX_ORDERED_H
 
 #if PY_MAJOR_VERSION != 3 || PY_MINOR_VERSION != 15 || defined(Py_GIL_DISABLED)
 #  error "This OrderedDict adapter requires CPython 3.15 with the GIL"

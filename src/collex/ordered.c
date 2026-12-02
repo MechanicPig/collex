@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <string.h>
 
-#include "ordered_315.h"
+#include "ordered.h"
 
 static PyTypeObject OrderedDictType;
 static PyTypeObject OrderedKeysType;

@@ -24,7 +24,7 @@ setup(
         Extension(
             'collex._ordered',
             ['src/collex/ordered.c'],
-            depends=['src/collex/ordered_315.h'],
+            depends=['src/collex/ordered.h'],
         ),
         Extension(
             'collex.identity._identity',
