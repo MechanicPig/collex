@@ -170,10 +170,9 @@ class KeyedDict[KT, VT](Mapping[KT, VT]):
 class KeyedOrderedDict[KT, VT](KeyedDict[KT, VT]):
     """Derived-key mapping with order-sensitive equality against ordered mappings."""
 
-    _data: OrderedDict[KT, VT]
-
     def _init_data(self) -> None:
-        self._data = OrderedDict()
+        data: OrderedDict[KT, VT] = OrderedDict()
+        self._data = data
 
     def popitem(self, last: bool = True) -> tuple[KT, VT]:
         return self._data.popitem(last)
