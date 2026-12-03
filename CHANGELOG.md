@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compare derived-key mappings with other mappings through their native equality protocols.
+
 - Delegate `str()` on sequence and set proxies and `hash()` on set proxies to their sources.
 - Give shallow copies of mutable CaseFold containers independent storage and preserve subclass state.
 - Support pickling the remaining elements of an IdentityDict iterator in either direction.

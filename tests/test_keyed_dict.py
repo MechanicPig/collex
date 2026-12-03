@@ -8,7 +8,14 @@ from operator import itemgetter, setitem
 
 import pytest
 
-from collex import KeyedDict, KeyedOrderedDict, MappingProxy
+from collex import (
+    CaseFoldDict,
+    FrozenCaseFoldDict,
+    IdentityDict,
+    KeyedDict,
+    KeyedOrderedDict,
+    MappingProxy,
+)
 
 type _Item = tuple[str, int]
 
@@ -164,6 +171,24 @@ def test_equality_preserves_reflected_comparison() -> None:
     values: KeyedDict[str, _Item] = KeyedDict(key=itemgetter(0))
     assert values == Reflected()
     assert (values != Reflected()) is False
+
+
+def test_mapping_equality_respects_the_other_mappings_comparison() -> None:
+    class NeverEqual(UserDict[str, str]):
+        def __eq__(self, other: object, /) -> bool:
+            return False
+
+    key = 'a'
+    for values in (KeyedDict([key], key=str), KeyedOrderedDict([key], key=str)):
+        for other in (
+            NeverEqual(a=key),
+            CaseFoldDict(a=key),
+            FrozenCaseFoldDict(a=key),
+            IdentityDict([(key, key)]),
+            IdentityDict([([], key)]),
+        ):
+            assert values != other and other != values
+        assert values == frozendict.fromkeys('a', key)
 
 
 def test_adddefault_returns_existing_value_or_inserts_and_returns_new_value() -> None:
