@@ -1,6 +1,10 @@
 #include <Python.h>
 #include <string.h>
 
+#define Py_BUILD_CORE
+#include "internal/pycore_modsupport.h"
+#undef Py_BUILD_CORE
+
 typedef struct {
     PyObject_HEAD
     PyObject *wrapped;
@@ -36,28 +40,21 @@ proxy_dealloc(PyObject *self)
 }
 
 static PyObject *
-proxy_parse_arg(const char *name, PyObject *args, PyObject *kwargs)
+proxy_parse_arg(PyObject *args, PyObject *kwargs, _PyArg_Parser *parser)
 {
-    if (kwargs != NULL && PyDict_GET_SIZE(kwargs) != 0) {
-        return PyErr_Format(PyExc_TypeError, "%s() takes no keyword arguments", name);
-    }
-    Py_ssize_t nargs = PyTuple_GET_SIZE(args);
-    if (nargs == 1) {
-        return PyTuple_GET_ITEM(args, 0);
-    }
-    if (nargs == 0) {
-        return PyErr_Format(PyExc_TypeError, "%s() missing required argument 'source' (pos 1)",
-                            name);
-    }
-    return PyErr_Format(PyExc_TypeError, "%s() takes at most 1 argument (%zd given)", name, nargs);
+    PyObject *buffer[1];
+    PyObject *const *parsed = _PyArg_UnpackKeywords(
+        _PyTuple_CAST(args)->ob_item, PyTuple_GET_SIZE(args), kwargs, NULL, parser,
+        1, 1, 0, 0, buffer);
+    return parsed == NULL ? NULL : parsed[0];
 }
 
 static PyObject *
-proxy_alloc(PyTypeObject *type, PyObject *source)
+proxy_alloc(PyTypeObject *type, PyObject *object)
 {
     ProxyObject *proxy = (ProxyObject *)type->tp_alloc(type, 0);
     if (proxy != NULL) {
-        proxy->wrapped = Py_NewRef(source);
+        proxy->wrapped = Py_NewRef(object);
     }
     return (PyObject *)proxy;
 }
@@ -65,16 +62,18 @@ proxy_alloc(PyTypeObject *type, PyObject *source)
 static PyObject *
 sequenceproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
-    PyObject *source = proxy_parse_arg("SequenceProxy", args, kwargs);
-    if (source == NULL) {
+    static const char *const keywords[] = {"sequence", NULL};
+    static _PyArg_Parser parser = {.keywords = keywords, .fname = "SequenceProxy"};
+    PyObject *sequence = proxy_parse_arg(args, kwargs, &parser);
+    if (sequence == NULL) {
         return NULL;
     }
     /* PySequence_Check excludes dict subclasses, but not frozendict subclasses. */
-    if (!PySequence_Check(source) || PyFrozenDict_Check(source)) {
+    if (!PySequence_Check(sequence) || PyFrozenDict_Check(sequence)) {
         return PyErr_Format(PyExc_TypeError, "SequenceProxy() argument must be a sequence, not %s",
-                            Py_TYPE(source)->tp_name);
+                            Py_TYPE(sequence)->tp_name);
     }
-    return proxy_alloc(type, source);
+    return proxy_alloc(type, sequence);
 }
 
 static PyObject *
@@ -228,17 +227,18 @@ sequenceproxy_imul(PyObject *Py_UNUSED(self), PyObject *Py_UNUSED(other))
 static PyObject *
 setproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
-    PyObject *source = proxy_parse_arg("SetProxy", args, kwargs);
-    if (source == NULL) {
+    static const char *const keywords[] = {"collection", NULL};
+    static _PyArg_Parser parser = {.keywords = keywords, .fname = "SetProxy"};
+    PyObject *collection = proxy_parse_arg(args, kwargs, &parser);
+    if (collection == NULL) {
         return NULL;
     }
-    PySequenceMethods *sequence = Py_TYPE(source)->tp_as_sequence;
+    PySequenceMethods *sequence = Py_TYPE(collection)->tp_as_sequence;
     if (sequence == NULL || sequence->sq_contains == NULL) {
-        return PyErr_Format(PyExc_TypeError,
-                            "SetProxy() argument must support membership testing, not %s",
-                            Py_TYPE(source)->tp_name);
+        return PyErr_Format(PyExc_TypeError, "SetProxy() argument must be a collection, not %s",
+                            Py_TYPE(collection)->tp_name);
     }
-    return proxy_alloc(type, source);
+    return proxy_alloc(type, collection);
 }
 
 static PyObject *
@@ -361,7 +361,7 @@ static PyTypeObject SequenceProxyType = {
     .tp_as_mapping = &sequenceproxy_as_mapping,
     .tp_hash = sequenceproxy_hash,
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_SEQUENCE,
-    .tp_doc = "Live read-only view of a sequence.",
+    .tp_doc = "SequenceProxy(sequence)\n--\n\nLive read-only view of a sequence.",
     .tp_traverse = proxy_traverse,
     .tp_clear = proxy_clear,
     .tp_richcompare = proxy_richcompare,
@@ -380,7 +380,7 @@ static PyTypeObject SetProxyType = {
     .tp_as_sequence = &setproxy_as_sequence,
     .tp_hash = PyObject_HashNotImplemented,
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-    .tp_doc = "Live read-only view of a container.",
+    .tp_doc = "SetProxy(collection)\n--\n\nLive read-only view of a container.",
     .tp_traverse = proxy_traverse,
     .tp_clear = proxy_clear,
     .tp_richcompare = proxy_richcompare,

@@ -4,6 +4,7 @@ import weakref
 from collections.abc import Callable, Iterator, Reversible, Sequence, Set
 from copy import copy, deepcopy
 from ctypes import c_ssize_t, py_object, pythonapi
+from inspect import signature
 from operator import iadd, iand, imul, ior, isub, ixor, length_hint
 from types import MappingProxyType
 from typing import cast
@@ -1179,8 +1180,8 @@ def test_sequence_proxy_rejects_frozendict_subclass_with_getitem() -> None:
 def test_set_proxy_rejects_unsupported_sources(source: object) -> None:
     with pytest.raises(TypeError) as error:
         SetProxy(cast(Set[int], source))
-    assert str(error.value) == (
-        f'SetProxy() argument must support membership testing, not {type(source).__name__}'
+    assert (
+        str(error.value) == f'SetProxy() argument must be a collection, not {type(source).__name__}'
     )
 
 
@@ -1216,7 +1217,7 @@ def test_set_proxy_accepts_index_iteration_but_requires_membership() -> None:
     with pytest.raises(TypeError):
         len(proxy)
 
-    with pytest.raises(TypeError, match='must support membership testing, not Indexed'):
+    with pytest.raises(TypeError, match='argument must be a collection, not Indexed'):
         SetProxy(cast(Sequence[int], Indexed()))
 
 
@@ -1234,21 +1235,44 @@ def test_set_proxy_accepts_membership_without_iteration_and_length() -> None:
         len(proxy)
 
 
+def test_proxy_constructors_accept_named_arguments() -> None:
+    assert str(signature(SequenceProxy)) == '(sequence)'
+    assert str(signature(SetProxy)) == '(collection)'
+    assert list(SequenceProxy(sequence=[1, 2])) == [1, 2]
+    assert list(SetProxy(collection=range(2))) == [0, 1]
+
+
 @pytest.mark.parametrize(
-    ('factory', 'name'), [(SequenceProxy, 'SequenceProxy'), (SetProxy, 'SetProxy')]
+    ('factory', 'name', 'parameter'),
+    [(SequenceProxy, 'SequenceProxy', 'sequence'), (SetProxy, 'SetProxy', 'collection')],
 )
-def test_proxy_constructor_argument_errors(factory: Callable[..., object], name: str) -> None:
-    with pytest.raises(TypeError) as missing:
-        factory()
-    assert str(missing.value) == f"{name}() missing required argument 'source' (pos 1)"
+@pytest.mark.parametrize(
+    ('args', 'kwargs'),
+    [
+        ((), {}),
+        ((None, None), {}),
+        ((), {'source': None}),
+        ((None,), {'mapping': None}),
+        ((), {'mapping': None, 'other': None}),
+    ],
+)
+def test_proxy_constructor_argument_errors(
+    factory: Callable[..., object],
+    name: str,
+    parameter: str,
+    args: tuple[object, ...],
+    kwargs: dict[str, object],
+) -> None:
+    mapping_proxy = cast(Callable[..., object], MappingProxy)
+    with pytest.raises(TypeError) as expected:
+        mapping_proxy(*args, **kwargs)
 
-    with pytest.raises(TypeError) as too_many:
-        factory(None, None)
-    assert str(too_many.value) == f'{name}() takes at most 1 argument (2 given)'
-
-    with pytest.raises(TypeError) as keyword:
-        factory(source=None)
-    assert str(keyword.value) == f'{name}() takes no keyword arguments'
+    proxy_kwargs = {parameter if key == 'mapping' else key: value for key, value in kwargs.items()}
+    with pytest.raises(TypeError) as error:
+        factory(*args, **proxy_kwargs)
+    assert str(error.value) == str(expected.value).replace('mappingproxy', name).replace(
+        "'mapping'", f"'{parameter}'"
+    )
 
 
 def test_set_proxy_supports_set_operations_in_both_directions() -> None:

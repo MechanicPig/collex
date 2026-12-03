@@ -62,7 +62,7 @@ def test_type_inference() -> None:
     assert_type(KeyedDict([1], key=str).values(), ValuesView[int])
     assert_type(KeyedDict([1], key=str).mapping, MappingProxy[str, int])
 
-    sequence = SequenceProxy([1, 2])
+    sequence = SequenceProxy(sequence=[1, 2])
     assert_type(sequence[0], int)
     assert_type(sequence[:], Sequence[int])
     assert_type(reversed(sequence), Iterator[int])
@@ -74,7 +74,7 @@ def test_type_inference() -> None:
     assert_type([1] <= sequence, bool)
 
     proxy = SetProxy({1, 2})
-    assert_type(SetProxy(range(3)), SetProxy[int])
+    assert_type(SetProxy(collection=range(3)), SetProxy[int])
     assert_type(SetProxy({'first': 1}), SetProxy[str])
 
     class IterableContains:

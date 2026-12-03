@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Allow `sequence=` in `SequenceProxy` and `collection=` in `SetProxy`.
 - Let `SetProxy` wrap any source with explicit membership, including `range`, mappings, and membership-only objects.
 - Reuse unshared item tuples when iterating over `OrderedDict` and `IdentityDict` items.
 - Add `OrderedDict.rename_key(old, new)` to change a key while preserving its value and position.
