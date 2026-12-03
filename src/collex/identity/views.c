@@ -1,6 +1,7 @@
 /* Dictionary views adapted from CPython's Objects/dictobject.c.
    See LICENSE.cpython for the upstream license. */
 #include "dict.h"
+#include "../iteritems.h"
 #include "set.h"
 
 typedef struct {
@@ -11,6 +12,7 @@ typedef struct {
 typedef struct {
     PyObject_HEAD
     IdentityDictObject *di_dict;
+    PyObject *di_result;
     Py_ssize_t di_pos;
     Py_ssize_t len;
     uint64_t di_version;
@@ -26,6 +28,7 @@ static int
 iddictiter_traverse(IdentityDictIterator *it, visitproc visit, void *arg)
 {
     Py_VISIT(it->di_dict);
+    Py_VISIT(it->di_result);
     return 0;
 }
 
@@ -33,6 +36,7 @@ static int
 iddictiter_clear(IdentityDictIterator *it)
 {
     Py_CLEAR(it->di_dict);
+    Py_CLEAR(it->di_result);
     return 0;
 }
 
@@ -53,7 +57,7 @@ iddictiter_iternext(IdentityDictIterator *it)
     }
     if (mapping->version != it->di_version) {
         PyErr_SetString(PyExc_RuntimeError, "IdentityDict changed during iteration");
-        iddictiter_clear(it);
+        Py_CLEAR(it->di_dict);
         return NULL;
     }
 
@@ -74,20 +78,10 @@ iddictiter_iternext(IdentityDictIterator *it)
         if (it->di_kind == IDDICT_VALUES) {
             return Py_NewRef(entry.me_value);
         }
-        Py_INCREF(entry.me_key);
-        Py_INCREF(entry.me_value);
-        /* Allocation may run the GC. Own both references before it can run. */
-        PyObject *pair = PyTuple_New(2);
-        if (pair == NULL) {
-            Py_DECREF(entry.me_key);
-            Py_DECREF(entry.me_value);
-            return NULL;
-        }
-        PyTuple_SET_ITEM(pair, 0, entry.me_key);
-        PyTuple_SET_ITEM(pair, 1, entry.me_value);
-        return pair;
+        return itemsiter_result(it->di_result, Py_NewRef(entry.me_key),
+                                Py_NewRef(entry.me_value));
     }
-    iddictiter_clear(it);
+    Py_CLEAR(it->di_dict);
     return NULL;
 }
 
@@ -122,11 +116,20 @@ static PyTypeObject IdentityIteratorType = {
 PyObject *
 iddictiter_new(IdentityDictObject *mapping, enum iddictview_kind kind, int reverse)
 {
+    PyObject *result = NULL;
+    if (kind == IDDICT_ITEMS) {
+        result = _PyTuple_FromPair(Py_None, Py_None);
+        if (result == NULL) {
+            return NULL;
+        }
+    }
     IdentityDictIterator *it = PyObject_GC_New(IdentityDictIterator, &IdentityIteratorType);
     if (it == NULL) {
+        Py_XDECREF(result);
         return NULL;
     }
     it->di_dict = (IdentityDictObject *)Py_NewRef(mapping);
+    it->di_result = result;
     Py_ssize_t nentries = mapping->ma_keys == NULL ? 0 : mapping->ma_keys->dk_nentries;
     it->di_pos = reverse ? nentries - 1 : 0;
     it->len = mapping->ma_used;

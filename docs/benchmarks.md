@@ -4,7 +4,22 @@ Run `uv run python benchmarks/containers.py` in each build. By default the bench
 
 The current iteration workloads exhaust an iterator with `deque(iterator, maxlen=0)`. The historical iteration figures below include collecting the elements into a list and should be compared only with measurements using that same workload.
 
-The README timings use CPython 3.15.2 under WSL2 with one pinned logical CPU, 30 calls per round, and the fastest of five rounds. The original rows used GCC 12.2.0. The IdentitySet member-iteration row and the OrderedDict rows were remeasured with GCC 15.2.0 (`-O2 -Werror`) on an AMD Ryzen 7 8840HX.
+The README timings use CPython 3.15.2 under WSL2 with one pinned logical CPU, 30 calls per round, and the fastest of five rounds. The original rows used GCC 12.2.0. The IdentitySet member-iteration row, the OrderedDict rows, and the IdentityDict item-iteration row were remeasured with GCC 15.2.0 (`-O2 -Werror`) on an AMD Ryzen 7 8840HX.
+
+## Item tuple reuse
+
+Compared the tuple-recycling build with `d86a361` on CPython 3.15.2 under WSL2. Both extensions used GCC 15.2.0 with `-O2 -Werror`. The variants ran in randomized order in the same process, pinned to logical CPU 0. Each value is the median of 11 rounds with 60 calls per round. The two runs used hash seeds 0 and 37. Both used the same prebuilt object keys and integer values within each run.
+
+| Workload at 10,000 entries | Standard library | Before | After |
+| --- | ---: | ---: | ---: |
+| `IdentityDict` items, exhaust | 44.8 / 46.7 µs | 108.3 / 119.6 µs | 41.1 / 41.3 µs |
+| `IdentityDict` items, reverse exhaust | 60.7 / 57.7 µs | 109.1 / 110.6 µs | 41.1 / 41.8 µs |
+| `IdentityDict` items, collect in a list | 156.7 / 152.0 µs | 177.1 / 170.6 µs | 150.8 / 142.4 µs |
+| `OrderedDict` items, exhaust | 139.2 / 126.6 µs | 152.8 / 232.9 µs | 91.8 / 80.2 µs |
+| `OrderedDict` items, reverse exhaust | 141.6 / 126.3 µs | 154.0 / 238.5 µs | 89.0 / 81.4 µs |
+| `OrderedDict` items, collect in a list | 262.7 / 244.5 µs | 228.8 / 227.7 µs | 214.0 / 200.0 µs |
+
+Exhaustion uses `deque(iterator, maxlen=0)`, so the iterator can reuse its result tuple. A list keeps the results alive. In that case the new path builds each pair from the references already owned by the iterator step. Both workloads also improved at 1,000 and 100,000 entries. The old OrderedDict exhaustion timings varied across the two runs, so the table gives both measurements.
 
 ## OrderedDict packed mutation state
 

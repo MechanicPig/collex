@@ -24,7 +24,7 @@ setup(
         Extension(
             'collex._ordered',
             ['src/collex/ordered.c'],
-            depends=['src/collex/ordered.h'],
+            depends=['src/collex/ordered.h', 'src/collex/iteritems.h'],
         ),
         Extension(
             'collex.identity._identity',
@@ -33,7 +33,11 @@ setup(
                 'src/collex/identity/views.c',
                 'src/collex/identity/set.c',
             ],
-            depends=['src/collex/identity/dict.h', 'src/collex/identity/set.h'],
+            depends=[
+                'src/collex/identity/dict.h',
+                'src/collex/identity/set.h',
+                'src/collex/iteritems.h',
+            ],
         ),
         Extension('collex._proxy', ['src/collex/proxy.c']),
     ],

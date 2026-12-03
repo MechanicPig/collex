@@ -817,6 +817,79 @@ def test_ordered_iteration_reuses_stored_hashes() -> None:
     assert list(pickle.loads(pickle.dumps(items))) == list(items) == [('b', 2)]
 
 
+@pytest.mark.parametrize('mapping_type', [OrderedDict, IdentityDict])
+@pytest.mark.parametrize('reverse', [False, True])
+def test_items_iterator_reuses_only_unshared_tuples(
+    mapping_type: type[OrderedDict[int, int] | IdentityDict[int, int]], reverse: bool
+) -> None:
+    pairs = [(1, 11), (2, 22), (3, 33)]
+    mapping = mapping_type(pairs)
+    items = reversed(mapping.items()) if reverse else iter(mapping.items())
+    if reverse:
+        pairs.reverse()
+
+    first = next(items)
+    assert first == pairs[0]
+    first_id = id(first)
+    first_hash = hash(first)
+    del first
+
+    second = next(items)
+    assert id(second) == first_id
+    assert hash(second) == hash(pairs[1]) != first_hash
+    third = next(items)
+    assert third == pairs[2]
+    assert third is not second
+    assert second == pairs[1]
+
+
+@pytest.mark.parametrize('mapping_type', [OrderedDict, IdentityDict])
+def test_items_iterator_tracks_reused_tuple_after_collection(
+    mapping_type: type[OrderedDict[int, object] | IdentityDict[int, object]],
+) -> None:
+    class Value(list[object]):
+        pass
+
+    value = Value()
+    ref = weakref.ref(value)
+    mapping = mapping_type([(1, 10), (2, value)])
+    items = iter(mapping.items())
+    first = next(items)
+    gc.collect()
+    assert not gc.is_tracked(first)
+    first_id = id(first)
+    del first
+
+    second = next(items)
+    assert id(second) == first_id
+    assert second[1] is value
+    assert gc.is_tracked(second)
+    value.append(items)
+    value.append(second)
+    del value, second, items, mapping
+    gc.collect()
+    assert ref() is None
+
+
+@pytest.mark.parametrize('mapping_type', [OrderedDict, IdentityDict])
+def test_items_iterator_can_be_reentered_by_previous_value_finalizer(
+    mapping_type: type[OrderedDict[int, object] | IdentityDict[int, object]],
+) -> None:
+    seen: list[tuple[int, object]] = []
+
+    class Value:
+        def __del__(self) -> None:
+            seen.append(next(items))
+
+    mapping = mapping_type([(1, Value()), (2, 'outer'), (3, 'inner')])
+    items = iter(mapping.items())
+    next(items)
+    mapping[1] = None  # The cached tuple now owns the only reference to Value.
+    assert next(items) == (2, 'outer')
+    assert seen == [(3, 'inner')]
+    assert list(items) == []
+
+
 def test_ordered_swap_rejects_reentrant_mutation_from_hash() -> None:
     mapping: OrderedDict[object, int] = OrderedDict(a=1, b=2)
 

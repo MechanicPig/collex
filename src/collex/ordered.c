@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "ordered.h"
+#include "iteritems.h"
 
 static PyTypeObject OrderedDictType;
 static PyTypeObject OrderedKeysType;
@@ -1490,6 +1491,7 @@ typedef struct {
     PyObject_HEAD
     int kind;
     OrderedDictObject *di_odict;
+    PyObject *di_result;
     Py_ssize_t di_size;
     size_t di_state;
     OrderedDictNode *di_current;
@@ -1497,12 +1499,22 @@ typedef struct {
 
 static PyTypeObject OrderedIteratorType;
 
+static int
+odictiter_clear(PyObject *op)
+{
+    OrderedDictIterObject *it = (OrderedDictIterObject *)op;
+    it->di_current = NULL;
+    Py_CLEAR(it->di_odict);
+    Py_CLEAR(it->di_result);
+    return 0;
+}
+
 static void
 odictiter_dealloc(PyObject *op)
 {
     OrderedDictIterObject *it = (OrderedDictIterObject*)op;
     PyObject_GC_UnTrack(it);
-    Py_XDECREF(it->di_odict);
+    odictiter_clear(op);
     PyObject_GC_Del(it);
 }
 
@@ -1511,6 +1523,7 @@ odictiter_traverse(PyObject *op, visitproc visit, void *arg)
 {
     OrderedDictIterObject *it = (OrderedDictIterObject*)op;
     Py_VISIT(it->di_odict);
+    Py_VISIT(it->di_result);
     return 0;
 }
 
@@ -1586,10 +1599,7 @@ odictiter_iternext(PyObject *op)
         return value;
     }
 
-    /* Out-of-tree extensions cannot recycle a published tuple. */
-    result = PyTuple_Pack(2, key, value);
-    Py_DECREF(key);
-    Py_DECREF(value);
+    result = itemsiter_result(it->di_result, key, value);
     if (result == NULL) {
         goto error;
     }
@@ -1600,8 +1610,6 @@ error:
     Py_CLEAR(it->di_odict);
     return NULL;
 }
-
-/* No need for tp_clear because OrderedDictIterObject is not mutable. */
 
 PyDoc_STRVAR(reduce_doc, "Return state information for pickling");
 
@@ -1616,6 +1624,7 @@ odictiter_reduce(PyObject *op, PyObject *Py_UNUSED(ignored))
     }
     snapshot->kind = di->kind;
     snapshot->di_odict = (OrderedDictObject *)Py_XNewRef(di->di_odict);
+    snapshot->di_result = Py_XNewRef(di->di_result);
     snapshot->di_size = di->di_size;
     snapshot->di_state = di->di_state;
     snapshot->di_current = di->di_current;
@@ -1664,7 +1673,7 @@ static PyTypeObject OrderedIteratorType = {
     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,  /* tp_flags */
     0,                                        /* tp_doc */
     odictiter_traverse,                       /* tp_traverse */
-    0,                                        /* tp_clear */
+    odictiter_clear,                          /* tp_clear */
     0,                                        /* tp_richcompare */
     0,                                        /* tp_weaklistoffset */
     PyObject_SelfIter,                        /* tp_iter */
@@ -1679,11 +1688,20 @@ odictiter_new(OrderedDictObject *od, int kind)
     OrderedDictIterObject *di;
     OrderedDictNode *node;
     int reversed = kind & ODICT_ITER_REVERSED;
+    PyObject *result = NULL;
+    if ((kind & ODICT_ITER_ITEMS) == ODICT_ITER_ITEMS) {
+        result = _PyTuple_FromPair(Py_None, Py_None);
+        if (result == NULL) {
+            return NULL;
+        }
+    }
     di = PyObject_GC_New(OrderedDictIterObject, &OrderedIteratorType);
     if (di == NULL) {
+        Py_XDECREF(result);
         return NULL;
     }
     di->kind = kind;
+    di->di_result = result;
     node = reversed ? ODICT_LAST(od) : ODICT_FIRST(od);
     di->di_current = node;
     di->di_size = PyDict_GET_SIZE(od);

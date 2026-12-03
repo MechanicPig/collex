@@ -122,16 +122,18 @@ Iteration exhausts an explicit iterator with `deque(iterator, maxlen=0)`.
 | `IdentityDict` | `dict` | Construct from pairs | 136.1 µs | 139.3 µs | 1.02× |
 | `IdentityDict` | `dict` | Key lookup | 28 ns | 29 ns | 1.04× |
 | `IdentityDict` | `dict` | Iterate keys | 34.2 µs | 29.1 µs | 0.85× |
-| `IdentityDict` | `dict` | Iterate items | 40.4 µs | 107.1 µs | 2.65× |
+| `IdentityDict` | `dict` | Iterate items | 38.5 µs | 35.9 µs | 0.93× |
 | `IdentitySet` | `set` | Construct from a list | 73.7 µs | 73.2 µs | 0.99× |
 | `IdentitySet` | `set` | Membership test | 27 ns | 26 ns | 0.96× |
 | `IdentitySet` | `set` | Iterate members | 27.8 µs | 30.9 µs | 1.11× |
 | `OrderedDict` | `collections.OrderedDict` | Construct from pairs | 431.9 µs | 356.9 µs | 0.83× |
 | `OrderedDict` | `collections.OrderedDict` | Move key to front and back | 79 ns | 79 ns | 1.00× |
 | `OrderedDict` | `collections.OrderedDict` | Iterate keys | 76.8 µs | 23.0 µs | 0.30× |
+| `OrderedDict` | `collections.OrderedDict` | Iterate items | 121.7 µs | 79.1 µs | 0.65× |
 
-The OrderedDict rows use `d86a361` with GCC 15.2. See the
-[paired OrderedDict measurements](docs/benchmarks.md#ordereddict-packed-mutation-state).
+The OrderedDict construction, move, and key iteration rows use `d86a361` with GCC 15.2. See the
+[paired OrderedDict measurements](docs/benchmarks.md#ordereddict-packed-mutation-state) and
+[item tuple reuse measurements](docs/benchmarks.md#item-tuple-reuse).
 Set iteration varies with member type and build. See the
 [paired set measurements](docs/benchmarks.md#identityset-iteration).
 

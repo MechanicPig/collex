@@ -2,6 +2,7 @@ include CHANGELOG.md
 include src/collex/identity/dict.h
 include src/collex/identity/set.h
 include src/collex/ordered.h
+include src/collex/iteritems.h
 include benchmarks/containers.py
 include docs/*.md
 include tools/check-native.sh

@@ -10,6 +10,8 @@ The IdentityDict and IdentitySet tables compare key pointers and own references 
 
 Returned symmetric differences between native identity operands allocate the result before borrowing entries from either input. Probing and growing the result use pointer identity and raw table allocation. Neither input is mutated during these scans.
 
+`IdentityDict` and `OrderedDict` item iterators own a result tuple. An iterator recycles that tuple only while it holds the sole reference. It publishes both new items, clears the cached hash, and restores GC tracking before releasing either old item, whose finalizer can reenter the iterator. `iteritems.h` uses CPython's private tuple helpers and the exported GC tracking function.
+
 ## Maintaining the C extensions
 
 ### Function naming
