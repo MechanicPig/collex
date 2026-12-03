@@ -3,7 +3,7 @@ import pickle
 import weakref
 from collections.abc import Callable, Iterator, Reversible, Sequence, Set
 from copy import copy, deepcopy
-from ctypes import c_ssize_t, py_object, pythonapi
+from ctypes import c_ssize_t, c_void_p, py_object, pythonapi
 from inspect import signature
 from operator import iadd, iand, imul, ior, isub, ixor, length_hint
 from types import MappingProxyType
@@ -1199,6 +1199,16 @@ def test_proxy_constructors_accept_named_arguments() -> None:
     assert 1 in SetProxy(set={0, 1})
 
 
+def test_proxy_types_support_vectorcall_and_tp_new() -> None:
+    get_vectorcall = pythonapi.PyVectorcall_Function
+    get_vectorcall.argtypes = (py_object,)
+    get_vectorcall.restype = c_void_p
+    assert get_vectorcall(SequenceProxy) is not None
+    assert get_vectorcall(SetProxy) is not None
+    assert list(type.__call__(SequenceProxy, sequence=[1, 2])) == [1, 2]
+    assert 1 in type.__call__(SetProxy, set={0, 1})
+
+
 @pytest.mark.parametrize(
     ('factory', 'name', 'parameter'),
     [(SequenceProxy, 'SequenceProxy', 'sequence'), (SetProxy, 'SetProxy', 'set')],
@@ -1445,6 +1455,16 @@ def test_sequence_proxy_delegates_sequence_specific_search() -> None:
     assert sequence.index('Straße', 1) == 7
     assert sequence.index('Straße', 1, 13) == 7
     assert SequenceProxy([(1, 2)]).count((1, 2)) == 1
+
+
+def test_sequence_proxy_forwards_extra_index_arguments() -> None:
+    class Indexed(list[int]):
+        def index(self, *args: object) -> int:
+            return len(args)
+
+    index = cast(Callable[..., int], SequenceProxy(Indexed([1])).index)
+    assert index(1, 0, 2) == 3
+    assert index(1, 0, 2, 3) == 4
 
 
 def test_sequence_proxy_propagates_missing_search_methods() -> None:

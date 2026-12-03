@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Allow `sequence=` in `SequenceProxy` and `set=` in `SetProxy`.
+- Use vectorcall for `SequenceProxy` and `SetProxy` construction and for forwarding common method calls.
 - Reuse unshared item tuples when iterating over `OrderedDict` and `IdentityDict` items.
 - Add `OrderedDict.rename_key(old, new)` to change a key while preserving its value and position.
 - Reduce `OrderedDict.move_to_end()` argument parsing overhead for positional calls and calls with a positional key and `last=`.

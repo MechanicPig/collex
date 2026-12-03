@@ -6,6 +6,22 @@ The current iteration workloads exhaust an iterator with `deque(iterator, maxlen
 
 The README timings use CPython 3.15.2 under WSL2 with one pinned logical CPU, 30 calls per round, and the fastest of five rounds. The original rows used GCC 12.2.0. The IdentitySet member-iteration row, the OrderedDict rows, and the IdentityDict item-iteration row were remeasured with GCC 15.2.0 (`-O2 -Werror`) on an AMD Ryzen 7 8840HX.
 
+## Proxy vectorcall
+
+Compared `4e197f2` with constructor and method forwarding through vectorcall. Both extensions used GCC 15.2.0 with `-O2 -Werror` in the same CPython 3.15.2 process on WSL2, pinned to logical CPU 0. The two runs used hash seeds 0 and 37. Each value is the median of 11 rounds with 250,000 calls per round, interleaving the variants in randomized order. Construction wraps a prebuilt three-element list or set. Method calls use a prebuilt proxy over the same source.
+
+| Workload | Before | After |
+| --- | ---: | ---: |
+| `SequenceProxy` positional constructor | 38.1 / 37.9 ns | 29.0 / 28.8 ns |
+| `SequenceProxy` keyword constructor | 59.1 / 61.6 ns | 36.5 / 36.9 ns |
+| `SetProxy` positional constructor | 37.0 / 36.4 ns | 27.5 / 27.3 ns |
+| `SetProxy` keyword constructor | 58.0 / 57.2 ns | 34.7 / 34.9 ns |
+| `SequenceProxy.count(2)` | 93.2 / 92.6 ns | 34.2 / 34.0 ns |
+| `SequenceProxy.index(2, 0, 3)` | 75.2 / 75.0 ns | 36.2 / 36.6 ns |
+| `SetProxy.isdisjoint({4})`, prebuilt operand | 90.4 / 90.8 ns | 30.6 / 30.2 ns |
+
+Constructor calls receive the argument array directly. Forwarding uses interned method names and can skip allocating a bound method. The measurements capture call overhead on small containers.
+
 ## Item tuple reuse
 
 Compared the tuple-recycling build with `d86a361` on CPython 3.15.2 under WSL2. Both extensions used GCC 15.2.0 with `-O2 -Werror`. The variants ran in randomized order in the same process, pinned to logical CPU 0. Each value is the median of 11 rounds with 60 calls per round. The two runs used hash seeds 0 and 37. Both used the same prebuilt object keys and integer values within each run.
