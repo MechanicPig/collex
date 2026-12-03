@@ -420,17 +420,15 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT, dict[str, VT]], MutableMapping[str, 
             self[key] = value
 
     @overload
-    def setdefault[VT2](
-        self: CaseFoldDict[VT2 | None], key: str, default: None = None, /
-    ) -> VT2 | None: ...
+    def setdefault[T](
+        self: CaseFoldDict[T | None], key: str, default: None = None, /
+    ) -> T | None: ...
 
     @overload
     def setdefault(self, key: str, default: VT, /) -> VT: ...
 
-    def setdefault[VT2](
-        self: CaseFoldDict[VT2], key: str, default: VT2 | None = None, /
-    ) -> VT2 | None:
-        return self._data.setdefault(_fold(key), cast(VT2, default))
+    def setdefault[T](self: CaseFoldDict[T], key: str, default: T | None = None, /) -> T | None:
+        return self._data.setdefault(_fold(key), cast(T, default))
 
     @overload
     def pop(self, key: str, /) -> VT: ...
