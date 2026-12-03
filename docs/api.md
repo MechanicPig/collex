@@ -36,7 +36,7 @@ For two native identity operands `A` and `B`, intersection and `isdisjoint()` ta
 
 Keeping native keys and members intact avoids collapsing distinct inputs during comparison. A frozen CaseFold container and a native frozen container with matching stored data have the same hash.
 
-CaseFold keys views and CaseFold sets share comparison rules. They also compare directly with native keys views from `dict` and `frozendict`, using the keys as stored. CaseFold items views compare with each other.
+CaseFold keys views and CaseFold sets share comparison rules. They also compare directly with native keys views from `dict` and `frozendict`, using the keys as stored. CaseFold items views follow the native items view's rules for comparison. They compare stored key/value pairs with other CaseFold items views, native keys and items views, and native sets. Membership in a CaseFold items view still folds the queried key. Comparisons between items views can handle unhashable values, just as native items views can.
 
 For other operands, comparison returns `NotImplemented` so a custom mapping or set can apply its own comparison rules. For example, an ABC set using the default comparison can match an uppercase member through a CaseFold set's membership test. Use `.casefolded` to pass the normalized storage to standard mapping or set comparisons.
 

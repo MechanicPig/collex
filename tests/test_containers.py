@@ -778,13 +778,78 @@ def test_case_fold_keys_compare_with_native_sets_and_keys_views(
     assert keys == custom and custom == keys
 
 
-def test_case_fold_items_compare_with_corresponding_case_fold_views() -> None:
-    mapping = CaseFoldDict(STRASSE=1)
-    larger = FrozenCaseFoldDict(Strasse=1, Everest=2)
-    items, other, native = mapping.items(), larger.items(), mapping.casefolded.items()
-    assert items < other and other > items
-    assert items != native and native != items
-    with pytest.raises(TypeError):
-        operator.le(items, native)
-    with pytest.raises(TypeError):
-        operator.ge(native, items)
+@pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
+def test_case_fold_items_compare_with_native_views_and_sets(
+    factory: Callable[[dict[str, int]], CaseFoldDict[int] | FrozenCaseFoldDict[int]],
+) -> None:
+    items = factory({'STRASSE': 1}).items()
+    pair = ('strasse', 1)
+    for other in (
+        {pair},
+        frozenset({pair}),
+        {pair: None}.keys(),
+        {'strasse': 1}.items(),
+        frozendict.fromkeys(['strasse'], 1).items(),
+    ):
+        assert items == other and other == items
+        assert not (items != other or other != items)
+        assert items <= other and other >= items
+        assert items >= other and other <= items
+    larger = FrozenCaseFoldDict(Strasse=1, Everest=2).items()
+    assert items < larger and larger > items
+    assert items < {pair, ('everest', 2)} and {pair, ('everest', 2)} > items
+    assert items != {('STRASSE', 1)} and {('STRASSE', 1)} != items
+    assert items != {'STRASSE': 1}.items()
+
+
+@pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
+def test_case_fold_items_comparison_preserves_unhashable_values(
+    factory: Callable[
+        [dict[str, list[int]]], CaseFoldDict[list[int]] | FrozenCaseFoldDict[list[int]]
+    ],
+) -> None:
+    items = factory({'STRASSE': [1]}).items()
+    other = {'strasse': [1]}.items()
+    larger = {'strasse': [1], 'everest': [2]}.items()
+    assert items == other and other == items
+    assert items != {'strasse': [2]}.items()
+    assert items < larger and larger > items
+    assert items <= FrozenCaseFoldDict(STRASSE=[1]).items()
+
+
+def test_case_fold_items_leave_custom_comparison_to_the_other_operand() -> None:
+    items = CaseFoldDict(STRASSE=1).items()
+    calls: list[tuple[str, object]] = []
+
+    class Reflected(AbstractSet[object]):
+        def __contains__(self, value: object, /) -> bool:
+            return False
+
+        def __len__(self) -> int:
+            return 0
+
+        def __iter__(self) -> Iterator[object]:
+            return iter(())
+
+        def __eq__(self, other: object, /) -> bool:
+            calls.append(('eq', other))
+            return other is items
+
+        def __ge__(self, other: AbstractSet[object], /) -> bool:
+            calls.append(('ge', other))
+            return other is items
+
+    custom = Reflected()
+    for method in (
+        items.__eq__,
+        items.__ne__,
+        items.__lt__,
+        items.__le__,
+        items.__gt__,
+        items.__ge__,
+    ):
+        assert method(custom) is NotImplemented
+    assert calls == []
+    assert items == custom and items <= custom
+    assert [operation for operation, _ in calls] == ['eq', 'ge']
+    assert all(other is items for _, other in calls)

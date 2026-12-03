@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Compare derived-key mappings with other mappings through their native equality protocols.
-- Compare CaseFold dictionaries, sets and keys views directly with native counterparts using their normalized storage. Defer to custom mappings and sets for cross-type comparison.
+- Compare CaseFold dictionaries, sets, keys views and items views directly with native counterparts using their normalized storage. Defer to custom mappings and sets for cross-type comparison.
 
 - Delegate `str()` on sequence and set proxies and `hash()` on set proxies to their sources.
 - Give shallow copies of mutable CaseFold containers independent storage and preserve subclass state.

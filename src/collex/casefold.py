@@ -669,29 +669,22 @@ class _CaseFoldItems[VT](ItemsView[str, VT]):
         return MappingProxy(self._mapping)
 
     def __eq__(self, other: object, /) -> bool:
-        if not isinstance(other, _CaseFoldItems):
-            return NotImplemented
-        return self._data == other._data
+        return self._data.__eq__(_unwrap_items(other))
+
+    def __ne__(self, other: object, /) -> bool:
+        return self._data.__ne__(_unwrap_items(other))
 
     def __le__(self, other: AbstractSet[object], /) -> bool:
-        if not isinstance(other, _CaseFoldItems):
-            return NotImplemented
-        return self._data <= other._data
+        return self._data.__le__(_unwrap_items(other))
 
     def __lt__(self, other: AbstractSet[object], /) -> bool:
-        if not isinstance(other, _CaseFoldItems):
-            return NotImplemented
-        return self._data < other._data
+        return self._data.__lt__(_unwrap_items(other))
 
     def __ge__(self, other: AbstractSet[object], /) -> bool:
-        if not isinstance(other, _CaseFoldItems):
-            return NotImplemented
-        return self._data >= other._data
+        return self._data.__ge__(_unwrap_items(other))
 
     def __gt__(self, other: AbstractSet[object], /) -> bool:
-        if not isinstance(other, _CaseFoldItems):
-            return NotImplemented
-        return self._data > other._data
+        return self._data.__gt__(_unwrap_items(other))
 
     def isdisjoint(self, other: Iterable[object], /) -> bool:
         return self._data.isdisjoint(_unwrap_items(other))
