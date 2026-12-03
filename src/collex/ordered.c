@@ -163,13 +163,13 @@ odict_find_node_hash(OrderedDictObject *self, PyObject *key, Py_hash_t hash,
         return NULL;
     }
 
-    size_t state = odict_version(self);
+    size_t version = odict_version(self);
     PyObject *value;
     Py_ssize_t index = _Py_dict_lookup(&self->od_dict, key, hash, &value);
     if (index == DKIX_ERROR) {
         return NULL;
     }
-    if (state != odict_version(self)) {
+    if (version != odict_version(self)) {
         PyErr_SetString(PyExc_RuntimeError, "OrderedDict mutated during lookup");
         return NULL;
     }
@@ -301,9 +301,9 @@ odict_keys_equal(OrderedDictObject *a, OrderedDictObject *b)
 {
     OrderedDictNode *node_a, *node_b;
 
-    // keep operands' state to detect undesired mutations
-    const size_t state_a = odict_version(a);
-    const size_t state_b = odict_version(b);
+    // Save the operands' versions to detect mutations.
+    const size_t version_a = odict_version(a);
+    const size_t version_b = odict_version(b);
 
     node_a = ODICT_FIRST(a);
     node_b = ODICT_FIRST(b);
@@ -325,13 +325,13 @@ odict_keys_equal(OrderedDictObject *a, OrderedDictObject *b)
             if (res < 0) {
                 return res;
             }
-            else if (odict_version(a) != state_a || odict_version(b) != state_b) {
+            else if (odict_version(a) != version_a || odict_version(b) != version_b) {
                 PyErr_SetString(PyExc_RuntimeError,
                                 "OrderedDict mutated during iteration");
                 return -1;
             }
             else if (res == 0) {
-                // This check comes after the check on the state
+                // This check comes after the version check
                 // in order for the exception to be set correctly.
                 return 0;
             }
@@ -688,7 +688,7 @@ OrderedDict_copy_impl(PyObject *od)
     if (od_copy == NULL) {
         return NULL;
     }
-    size_t state = odict_version(ODICT_CAST(od));
+    size_t version = odict_version(ODICT_CAST(od));
     ODICT_FOREACH(od, node) {
         PyObject *key = Py_NewRef(node->key);
         PyObject *value = PyObject_GetItem(od, key);
@@ -699,7 +699,7 @@ OrderedDict_copy_impl(PyObject *od)
             Py_DECREF(od_copy);
             return NULL;
         }
-        if (odict_version(ODICT_CAST(od)) != state) {
+        if (odict_version(ODICT_CAST(od)) != version) {
             Py_DECREF(od_copy);
             PyErr_SetString(PyExc_RuntimeError, "OrderedDict mutated during iteration");
             return NULL;
@@ -1495,7 +1495,7 @@ typedef struct {
     OrderedDictObject *di_odict;
     PyObject *di_result;
     Py_ssize_t di_size;
-    size_t di_state;
+    size_t di_version;
     OrderedDictNode *di_current;
 } OrderedDictIterObject;
 
@@ -1544,7 +1544,7 @@ odictiter_nextkey(OrderedDictIterObject *it, Py_hash_t *hash)
         goto done;  /* We're already done. */
 
     /* Check for unsupported changes. */
-    if (odict_version(it->di_odict) != it->di_state) {
+    if (odict_version(it->di_odict) != it->di_version) {
         PyErr_SetString(PyExc_RuntimeError,
                         "OrderedDict mutated during iteration");
         goto done;
@@ -1628,7 +1628,7 @@ odictiter_reduce(PyObject *op, PyObject *Py_UNUSED(ignored))
     snapshot->di_odict = (OrderedDictObject *)Py_XNewRef(di->di_odict);
     snapshot->di_result = Py_XNewRef(di->di_result);
     snapshot->di_size = di->di_size;
-    snapshot->di_state = di->di_state;
+    snapshot->di_version = di->di_version;
     snapshot->di_current = di->di_current;
     PyObject_GC_Track(snapshot);
     PyObject *list = PySequence_List((PyObject *)snapshot);
@@ -1707,7 +1707,7 @@ odictiter_new(OrderedDictObject *od, int kind)
     node = reversed ? ODICT_LAST(od) : ODICT_FIRST(od);
     di->di_current = node;
     di->di_size = PyDict_GET_SIZE(od);
-    di->di_state = odict_version(od);
+    di->di_version = odict_version(od);
     di->di_odict = (OrderedDictObject*)Py_NewRef(od);
 
     PyObject_GC_Track(di);
