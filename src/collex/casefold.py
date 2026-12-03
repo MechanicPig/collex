@@ -31,6 +31,26 @@ type _SetStorage = set[str] | frozenset[str] | KeysView[str]
 type _MappingStorage[VT] = dict[str, VT] | frozendict[str, VT]
 
 
+def _copy_with_storage[T](source: T, storage: object, /) -> T:
+    # Use the default instance state so subclasses keep their attributes and slots.
+    result = object.__new__(type(source))
+    state = cast(
+        dict[str, object] | tuple[dict[str, object] | None, dict[str, object]] | None,
+        object.__getstate__(source),
+    )
+    if isinstance(state, tuple):
+        attributes, slots = state
+    else:
+        attributes, slots = state, None
+    if attributes is not None:
+        result.__dict__.update(attributes)
+    if slots is not None:
+        for name, value in slots.items():
+            object.__setattr__(result, name, value)
+    object.__setattr__(result, '_data', storage)
+    return result
+
+
 class _CaseFoldable(Protocol):
     def casefold(self) -> str: ...
 
@@ -261,6 +281,9 @@ class CaseFoldSet(_CaseFoldSet[set[str]], MutableSet[str]):
     def copy(self, /) -> Self:
         return self._from_storage(self._data.copy())
 
+    def __copy__(self, /) -> Self:
+        return _copy_with_storage(self, self._data.copy())
+
     def update(self, *others: Iterable[str]) -> None:
         self._data.update(*map(_iter_folded, others))
 
@@ -348,7 +371,7 @@ class _CaseFoldMapping[VT, S: _MappingStorage[Any] = _MappingStorage[VT]](Mappin
     def keys(self) -> _CaseFoldKeys[VT]:
         return _CaseFoldKeys(self)
 
-    def items(self) -> ItemsView[str, VT]:
+    def items(self) -> _CaseFoldItems[VT]:
         return _CaseFoldItems(self)
 
     def values(self) -> _CaseFoldValues[VT]:
@@ -367,8 +390,8 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT, dict[str, VT]], MutableMapping[str, 
         self.update(other, **kwargs)
 
     @classmethod
-    def fromkeys(cls, iterable: Iterable[str], value: VT = None, /) -> Self:
-        return cls(zip(iterable, repeat(value)))
+    def fromkeys[S = None](cls, iterable: Iterable[str], value: S = None, /) -> CaseFoldDict[S]:
+        return cast(type[CaseFoldDict[S]], cls)(zip(iterable, repeat(value)))
 
     @property
     def casefolded(self) -> MappingProxy[str, VT]:
@@ -432,17 +455,25 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT, dict[str, VT]], MutableMapping[str, 
     def popitem(self, /) -> tuple[str, VT]:
         return self._data.popitem()
 
-    def __or__(self, other: Mapping[str, VT], /) -> Self:
+    @overload
+    def __or__(self, other: Mapping[str, VT], /) -> Self: ...
+    @overload
+    def __or__[VT2](self, other: Mapping[str, VT2], /) -> CaseFoldDict[VT | VT2]: ...
+    def __or__[VT2](self, other: Mapping[str, VT2], /) -> CaseFoldDict[VT | VT2]:
         if not isinstance(other, Mapping):
             return NotImplemented
-        result = self.copy()
+        result = cast(CaseFoldDict[VT | VT2], self.copy())
         result.update(other)
         return result
 
-    def __ror__(self, other: Mapping[str, VT], /) -> Self:
+    @overload
+    def __ror__(self, other: Mapping[str, VT], /) -> Self: ...
+    @overload
+    def __ror__[VT2](self, other: Mapping[str, VT2], /) -> CaseFoldDict[VT | VT2]: ...
+    def __ror__[VT2](self, other: Mapping[str, VT2], /) -> CaseFoldDict[VT | VT2]:
         if not isinstance(other, Mapping):
             return NotImplemented
-        result = type(self)(other)
+        result = cast(type[CaseFoldDict[VT | VT2]], type(self))(other)
         result.update(self)
         return result
 
@@ -455,6 +486,9 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT, dict[str, VT]], MutableMapping[str, 
 
     def copy(self, /) -> Self:
         return type(self)(self)
+
+    def __copy__(self, /) -> Self:
+        return _copy_with_storage(self, self._data.copy())
 
     @recursive_repr()
     def __repr__(self) -> str:
@@ -477,8 +511,10 @@ class FrozenCaseFoldDict[VT](_CaseFoldMapping[VT, frozendict[str, VT]]):
         return self
 
     @classmethod
-    def fromkeys(cls, iterable: Iterable[str], value: VT = None, /) -> Self:
-        return cls(zip(iterable, repeat(value)))
+    def fromkeys[S = None](
+        cls, iterable: Iterable[str], value: S = None, /
+    ) -> FrozenCaseFoldDict[S]:
+        return cast(type[FrozenCaseFoldDict[S]], cls)(zip(iterable, repeat(value)))
 
     @property
     def casefolded(self) -> frozendict[str, VT]:
@@ -491,17 +527,27 @@ class FrozenCaseFoldDict[VT](_CaseFoldMapping[VT, frozendict[str, VT]]):
     def copy(self, /) -> Self:
         return self if type(self) is FrozenCaseFoldDict else type(self)(self)
 
-    def _merge(self, left: Mapping[str, VT], right: Mapping[str, VT]) -> Self:
-        merged = CaseFoldDict(left)
+    def _merge[VT2](
+        self, left: Mapping[str, VT | VT2], right: Mapping[str, VT | VT2]
+    ) -> FrozenCaseFoldDict[VT | VT2]:
+        merged: CaseFoldDict[VT | VT2] = CaseFoldDict(left)
         merged.update(right)
-        return type(self)(merged)
+        return cast(type[FrozenCaseFoldDict[VT | VT2]], type(self))(merged)
 
-    def __or__(self, other: Mapping[str, VT], /) -> Self:
+    @overload
+    def __or__(self, other: Mapping[str, VT], /) -> Self: ...
+    @overload
+    def __or__[VT2](self, other: Mapping[str, VT2], /) -> FrozenCaseFoldDict[VT | VT2]: ...
+    def __or__[VT2](self, other: Mapping[str, VT2], /) -> FrozenCaseFoldDict[VT | VT2]:
         if not isinstance(other, Mapping):
             return NotImplemented
         return self._merge(self, other)
 
-    def __ror__(self, other: Mapping[str, VT], /) -> Self:
+    @overload
+    def __ror__(self, other: Mapping[str, VT], /) -> Self: ...
+    @overload
+    def __ror__[VT2](self, other: Mapping[str, VT2], /) -> FrozenCaseFoldDict[VT | VT2]: ...
+    def __ror__[VT2](self, other: Mapping[str, VT2], /) -> FrozenCaseFoldDict[VT | VT2]:
         if not isinstance(other, Mapping):
             return NotImplemented
         return self._merge(other, self)

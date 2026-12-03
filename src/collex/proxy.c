@@ -239,8 +239,14 @@ proxy_richcompare(PyObject *self, PyObject *other, int op)
     return PyObject_RichCompare(((ProxyObject *)self)->wrapped, other, op);
 }
 
+static PyObject *
+proxy_str(PyObject *self)
+{
+    return PyObject_Str(((ProxyObject *)self)->wrapped);
+}
+
 static Py_hash_t
-sequenceproxy_hash(PyObject *self)
+proxy_hash(PyObject *self)
 {
     if (Py_EnterRecursiveCall(" while hashing a proxy")) {
         return -1;
@@ -432,7 +438,8 @@ static PyTypeObject SequenceProxyType = {
     .tp_as_number = &sequenceproxy_as_number,
     .tp_as_sequence = &sequenceproxy_as_sequence,
     .tp_as_mapping = &sequenceproxy_as_mapping,
-    .tp_hash = sequenceproxy_hash,
+    .tp_str = proxy_str,
+    .tp_hash = proxy_hash,
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_SEQUENCE,
     .tp_doc = "SequenceProxy(sequence)\n--\n\nLive read-only view of a sequence.",
     .tp_traverse = proxy_traverse,
@@ -452,7 +459,8 @@ static PyTypeObject SetProxyType = {
     .tp_repr = proxy_repr,
     .tp_as_number = &setproxy_as_number,
     .tp_as_sequence = &setproxy_as_sequence,
-    .tp_hash = PyObject_HashNotImplemented,
+    .tp_str = proxy_str,
+    .tp_hash = proxy_hash,
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
     .tp_doc = "SetProxy(set)\n--\n\nLive read-only view of a set.",
     .tp_traverse = proxy_traverse,

@@ -177,7 +177,7 @@ class KeyedOrderedDict[KT, VT](KeyedDict[KT, VT]):
     def popitem(self, last: bool = True) -> tuple[KT, VT]:
         return self._data.popitem(last)
 
-    def move_to_end(self, key: KT, /, last: bool = True) -> None:
+    def move_to_end(self, key: KT, last: bool = True) -> None:
         self._data.move_to_end(key, last)
 
     def insert_before(self, anchor: KT, value: VT, /) -> None:

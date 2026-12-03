@@ -22,6 +22,8 @@ An inherited `IdentityDict.copy()`, shallow copy via `copy.copy()`, or mapping u
 
 `IdentityDict` accepts mappings and key/value pairs, preserves insertion order, and treats distinct objects as different keys even if they compare equal. Its live, reversible `keys()`, `items()`, and `values()` views expose a read-only `.mapping`. The keys view supports set operations with iterable operands and returns `IdentitySet`. Items match keys by identity and values by equality. Items-view set operations return Python sets, so elements that appear in the result must be hashable. Difference and symmetric difference take a shallow snapshot of the left items view before consuming the other operand. Items-view comparisons are defined between IdentityDict items views.
 
+Pickling a forward or reverse IdentityDict iterator saves its remaining elements without advancing it. This also applies to iterators over its views.
+
 `IdentitySet` accepts any iterable and deduplicates by identity. Its binary operators accept identity sets, identity keys views, and native sets on the right. The reflected slots on IdentitySet and IdentityDict accept their respective identity container on the left and use the original operand order. Named operations accept arbitrary iterables. Rich comparisons support `IdentitySet` and identity keys views. Failed lookups, insertion, and removal take expected constant time. In-place symmetric difference consumes a general iterable before updating the receiver. Each distinct identity participates once.
 
 For an identity set or identity keys view `A`, let `s(A)` be its storage scan size. This can exceed `len(A)` because of past deletions or unused capacity. Construction and update from an identity keys view take expected amortized `O(1 + s(A))` time for the input view, amortizing any growth of the destination.
@@ -31,6 +33,8 @@ For two native identity operands `A` and `B`, intersection and `isdisjoint()` ta
 ## Case-folded containers
 
 `CaseFoldDict`, `FrozenCaseFoldDict`, `CaseFoldSet`, and `FrozenCaseFoldSet` normalize string keys or members with `str.casefold()`. Compare matching CaseFold containers directly, or use `.casefolded` for ordinary comparisons against their normalized storage. Mutable containers return a live proxy, while the frozen mapping and set return a `frozendict` and `frozenset`, respectively. Frozen maps take shallow snapshots and are hashable when their values are hashable. A lookup performs normalization followed by a hash-table probe. Set operators normalize ordinary operands and use the normalized members of CaseFold operands.
+
+For mutable CaseFold containers, `copy.copy()` creates independent membership and preserves shallow references to stored values and ordinary subclass state.
 
 ## Proxies
 
@@ -44,6 +48,6 @@ The source can be passed positionally or by keyword as `SequenceProxy(sequence=.
 | `SetProxy` | `\|`, `&`, `-`, `^` | `\|=`, `&=`, `-=`, `^=` |
 | `MappingProxy` | `\|` | `\|=` |
 
-The binary operators in the table unwrap one layer from each proxy operand of the corresponding type and return the delegated operation's result. The rejected assignments raise `TypeError`. `SequenceProxy` and `SetProxy` delegate comparisons to the wrapped receiver with the other operand as supplied. Both retain the supplied source when wrapping another proxy and show each layer in `repr()`. `SequenceProxy` also delegates indexing, search methods, and hashing. For example, a proxy over a hashable tuple has the same hash as the tuple, and hashing a proxy over a list raises `TypeError`. `SetProxy` unwraps one layer from the other operand for `isdisjoint()`. `MappingProxy` is the standard library's `types.MappingProxyType`.
+The binary operators in the table unwrap one layer from each proxy operand of the corresponding type and return the delegated operation's result. The rejected assignments raise `TypeError`. `SequenceProxy` and `SetProxy` delegate comparisons to the wrapped receiver with the other operand as supplied. Both delegate `str()` and `hash()` to the source. A proxy over a hashable tuple or frozenset has the same hash as its source, and hashing a proxy over a list or set raises `TypeError`. Both retain the supplied source when wrapping another proxy and show each layer in `repr()`. `SequenceProxy` also delegates indexing and search methods. `SetProxy` unwraps one layer from the other operand for `isdisjoint()`. `MappingProxy` is the standard library's `types.MappingProxyType`.
 
 The wrappers share references to the source and its contents. They provide no security isolation. A delegated operation or iterator can expose objects held by the backing container.

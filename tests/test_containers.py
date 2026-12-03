@@ -8,6 +8,7 @@ from collections.abc import (
     MutableMapping,
     ValuesView,
 )
+from copy import copy
 from dataclasses import dataclass
 from types import NotImplementedType
 
@@ -189,7 +190,9 @@ def test_identity_dict_reflected_dispatch_for_subclasses() -> None:
             return NotImplemented
 
     class Reflected(IdentityDict[str, int]):
-        def __ror__(self, other: IdentityDict[str, int], /) -> IdentityDict[str, int]:
+        def __ror__[KT, VT](
+            self, other: IdentityDict[KT, VT], /
+        ) -> IdentityDict[KT | str, VT | int]:
             return IdentityDict(reflected=1)
 
     left, right = Forward(a=1, b=2), Inherited(a=3)
@@ -281,6 +284,62 @@ def test_case_fold_dict_setdefault_uses_storage_for_subclasses() -> None:
     assert mapping.setdefault('Straße', 3) == 3
     assert mapping.setdefault('STRASSE', 4) == 3
     assert dict(mapping.items()) == {'extra': None, 'strasse': 3}
+
+
+def test_copy_case_fold_dict_preserves_subclass_state_and_owns_membership() -> None:
+    class TaggedDict(CaseFoldDict[list[int]]):
+        __slots__ = ('slot', '__private')
+
+        def __init__(self, value: list[int]) -> None:
+            super().__init__(STRASSE=value)
+            self.label = value
+            self.slot = value
+            self.__private = value
+
+        def private_value(self) -> list[int]:
+            return self.__private
+
+    value: list[int] = []
+    mapping = TaggedDict(value)
+    original_view = mapping.casefolded
+    cloned = copy(mapping)
+    cloned_view = cloned.casefolded
+    cloned['EVEREST'] = []
+    mapping['CELESTE'] = []
+    value.append(1)
+    assert type(cloned) is TaggedDict
+    assert cloned.label is cloned.slot is cloned.private_value() is value
+    assert cloned['Straße'] is mapping['STRASSE'] is value
+    assert list(original_view) == ['strasse', 'celeste']
+    assert list(cloned_view) == ['strasse', 'everest']
+
+    plain = CaseFoldDict(STRASSE=value)
+    copy(plain).clear()
+    assert plain['Straße'] is value
+
+
+def test_copy_case_fold_set_preserves_subclass_state_and_owns_membership() -> None:
+    class TaggedSet(CaseFoldSet):
+        __slots__ = ('slot',)
+        label: list[int]
+        slot: list[int]
+
+    members = TaggedSet(['Straße'])
+    state: list[int] = []
+    members.label = members.slot = state
+    original_view = members.casefolded
+    cloned = copy(members)
+    cloned_view = cloned.casefolded
+    cloned.add('EVEREST')
+    members.add('CELESTE')
+    assert type(cloned) is TaggedSet
+    assert cloned.label is cloned.slot is state
+    assert set(original_view) == {'strasse', 'celeste'}
+    assert set(cloned_view) == {'strasse', 'everest'}
+
+    plain = CaseFoldSet(['Straße'])
+    copy(plain).clear()
+    assert 'STRASSE' in plain
 
 
 def test_case_fold_dict_copy_and_update_keep_independent_storage() -> None:

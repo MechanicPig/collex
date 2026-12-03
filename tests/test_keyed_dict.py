@@ -212,6 +212,21 @@ def test_views_follow_replacement() -> None:
     assert list(members) == [('a', 3), ('b', 2)]
 
 
+def test_move_to_end_accepts_positional_and_keyword_arguments() -> None:
+    mapping = KeyedOrderedDict(['a', 'b', 'c'], key=str)
+    mapping.move_to_end('a', True)
+    assert list(mapping) == ['b', 'c', 'a']
+    mapping.move_to_end(key='b')
+    assert list(mapping) == ['c', 'a', 'b']
+    mapping.move_to_end('b', last=False)
+    assert list(mapping) == ['b', 'c', 'a']
+    mapping.move_to_end(key='a', last=False)
+    assert list(mapping) == ['a', 'b', 'c']
+    with pytest.raises(KeyError) as error:
+        mapping.move_to_end(key='missing')
+    assert error.value.args == ('missing',)
+
+
 def test_reverse_iteration_follows_key_insertion_order() -> None:
     values: KeyedDict[str, _Item] = KeyedDict(key=itemgetter(0))
     assert list(reversed(values)) == []

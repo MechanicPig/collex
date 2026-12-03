@@ -37,7 +37,8 @@ def test_type_inference() -> None:
     assert_type(identity[key], str)
     assert_type(identity.keys() | [1], IdentitySet[list[int] | int])
     assert_type(identity.keys() & [key], IdentitySet[list[int]])
-    assert_type(CaseFoldDict({'first': 1}).items(), ItemsView[str, int])
+    items: ItemsView[str, int] = CaseFoldDict({'first': 1}).items()
+    assert ('first', 1) in items
     assert_type(CaseFoldDict(first=1)['FIRST'], int)
     assert_type(FrozenCaseFoldDict(first=1).get('FIRST', 'missing'), int | str)
     assert_type(CaseFoldDict(first=1).casefolded, MappingProxy[str, int])
@@ -98,3 +99,57 @@ def test_type_inference() -> None:
     assert_type(members | {1}, IdentitySet[list[int] | int])
     assert_type(members.intersection([key]), IdentitySet[list[int]])
     assert_type(iter(members), Iterator[list[int]])
+
+
+def test_mapping_factories_and_unions() -> None:
+    class NamedOrderedDict(OrderedDict[str, int]):
+        pass
+
+    class NamedIdentityDict(IdentityDict[str, int]):
+        pass
+
+    class NamedCaseFoldDict(CaseFoldDict[int]):
+        pass
+
+    class NamedFrozenCaseFoldDict(FrozenCaseFoldDict[int]):
+        pass
+
+    assert_type(NamedOrderedDict(a=1) | {'b': 2}, NamedOrderedDict)
+    ordered = OrderedDict({'a': 1})
+    assert_type(ordered | {'b': 'value'}, OrderedDict[str, int | str])
+    assert_type(ordered.__ror__({'b': 'value'}), OrderedDict[str, int | str])
+    frozen = frozendict.fromkeys('b', 'value')
+    assert_type(ordered | frozen, OrderedDict[str, int | str])
+    assert_type(ordered.__ror__(frozen), OrderedDict[str, int | str])
+    assert type({'b': 'value'} | ordered) is OrderedDict
+    assert type(frozen | ordered) is frozendict
+    assert_type(OrderedDict(a=1).pop(key='a', default='missing'), int | str)
+    assert_type(OrderedDict(a=1).setdefault(key='b', default=2), int)
+    nullable: OrderedDict[str, int | None] = OrderedDict()
+    assert_type(nullable.setdefault(key='a'), int | None)
+
+    assert_type(IdentityDict.fromkeys([1, 2], 'value'), IdentityDict[int, str])
+    assert_type(IdentityDict.fromkeys([1, 2]), IdentityDict[int, None])
+    assert_type(NamedIdentityDict(a=1) | {'b': 2}, NamedIdentityDict)
+    identity: IdentityDict[str, int] = IdentityDict(a=1)
+    other: IdentityDict[int, str] = IdentityDict([(2, 'value')])
+    assert_type(identity | other, IdentityDict[str | int, int | str])
+    assert_type(
+        identity.__ror__(other),
+        IdentityDict[int | str, str | int],
+    )
+
+    assert_type(CaseFoldDict.fromkeys(['A'], 1), CaseFoldDict[int])
+    assert_type(CaseFoldDict.fromkeys(['A']), CaseFoldDict[None])
+    assert_type(CaseFoldDict[int].fromkeys(['A'], 'value'), CaseFoldDict[str])
+    assert_type(FrozenCaseFoldDict.fromkeys(['A'], 1), FrozenCaseFoldDict[int])
+    assert_type(FrozenCaseFoldDict.fromkeys(['A'], None), FrozenCaseFoldDict[None])
+    assert_type(FrozenCaseFoldDict[int].fromkeys(['A'], 'value'), FrozenCaseFoldDict[str])
+    assert_type(CaseFoldDict(a=1) | {'b': 'value'}, CaseFoldDict[int | str])
+    assert_type({'b': 'value'} | CaseFoldDict(a=1), CaseFoldDict[int | str])
+    assert_type(FrozenCaseFoldDict(a=1) | {'b': 'value'}, FrozenCaseFoldDict[int | str])
+    assert_type({'b': 'value'} | FrozenCaseFoldDict(a=1), FrozenCaseFoldDict[int | str])
+    assert_type(NamedCaseFoldDict(a=1) | {'b': 2}, NamedCaseFoldDict)
+    assert_type({'b': 2} | NamedFrozenCaseFoldDict(a=1), NamedFrozenCaseFoldDict)
+    assert_type(CaseFoldDict(a=1).items().mapping['A'], int)
+    assert_type(reversed(FrozenCaseFoldDict(a=1).items()), Iterator[tuple[str, int]])

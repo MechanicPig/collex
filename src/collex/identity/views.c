@@ -95,8 +95,40 @@ iddictiter_length_hint(IdentityDictIterator *it, PyObject *Py_UNUSED(ignored))
     return PyLong_FromSsize_t(length);
 }
 
+static PyTypeObject IdentityIteratorType;
+
+static PyObject *
+iddictiter_reduce(IdentityDictIterator *it, PyObject *Py_UNUSED(ignored))
+{
+    IdentityDictIterator *snapshot =
+        PyObject_GC_New(IdentityDictIterator, &IdentityIteratorType);
+    if (snapshot == NULL) {
+        return NULL;
+    }
+    snapshot->di_dict = (IdentityDictObject *)Py_XNewRef(it->di_dict);
+    snapshot->di_result = Py_XNewRef(it->di_result);
+    snapshot->di_pos = it->di_pos;
+    snapshot->len = it->len;
+    snapshot->di_version = it->di_version;
+    snapshot->di_kind = it->di_kind;
+    snapshot->di_reverse = it->di_reverse;
+    PyObject_GC_Track(snapshot);
+    PyObject *items = PySequence_List((PyObject *)snapshot);
+    Py_DECREF(snapshot);
+    if (items == NULL) {
+        return NULL;
+    }
+    PyObject *iter = PyImport_ImportModuleAttrString("builtins", "iter");
+    if (iter == NULL) {
+        Py_DECREF(items);
+        return NULL;
+    }
+    return Py_BuildValue("N(N)", iter, items);
+}
+
 static PyMethodDef iddictiter_methods[] = {
     {"__length_hint__", (PyCFunction)iddictiter_length_hint, METH_NOARGS, NULL},
+    {"__reduce__", (PyCFunction)iddictiter_reduce, METH_NOARGS, NULL},
     {NULL},
 };
 

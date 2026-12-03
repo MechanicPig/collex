@@ -1315,6 +1315,55 @@ def test_proxy_constructor_argument_errors(
         )
 
 
+def test_set_proxy_delegates_hash() -> None:
+    source = frozenset({1, 2})
+    proxy = SetProxy(source)
+    assert proxy == source
+    assert hash(proxy) == hash(source) == hash(SetProxy(proxy))
+    lookup: dict[object, str] = {source: 'value'}
+    assert lookup[proxy] == 'value'
+    folded = FrozenCaseFoldSet(['Straße'])
+    assert hash(SetProxy(folded)) == hash(folded)
+    with pytest.raises(TypeError):
+        hash(SetProxy({1, 2}))
+
+    class BadHash(frozenset[int]):
+        def __hash__(self) -> int:
+            raise ValueError('custom hash')
+
+    with pytest.raises(ValueError, match='custom hash'):
+        hash(SetProxy(BadHash([1])))
+
+
+def test_proxies_delegate_str_and_keep_wrapped_repr() -> None:
+    sequence = SequenceProxy('hello')
+    assert str(sequence) == str(SequenceProxy(sequence)) == 'hello'
+    assert repr(sequence) == "SequenceProxy('hello')"
+
+    members = {1, 2}
+    proxy = SetProxy(members)
+    assert str(proxy) == str(members)
+    members.add(3)
+    assert str(SetProxy(proxy)) == str(proxy) == str(members)
+
+    class DescribedSet(set[int]):
+        def __str__(self) -> str:
+            if not self:
+                raise ValueError('custom str')
+            return 'described set'
+
+        def __repr__(self) -> str:
+            return 'set repr'
+
+    described = DescribedSet({1})
+    custom = SetProxy(described)
+    assert str(custom) == 'described set'
+    assert repr(custom) == 'SetProxy(set repr)'
+    described.clear()
+    with pytest.raises(ValueError, match='custom str'):
+        str(custom)
+
+
 def test_set_proxy_supports_set_operations_in_both_directions() -> None:
     source = {1, 2}
     proxy = SetProxy(source)
@@ -1568,6 +1617,48 @@ def test_sequence_proxy_propagates_missing_search_methods() -> None:
         indexed.index(3, 0, 2)
     with pytest.raises(AttributeError, match='count'):
         indexed.count(2)
+
+
+@pytest.mark.parametrize('source', ['mapping', 'keys', 'values', 'items'])
+@pytest.mark.parametrize('reverse', [False, True])
+def test_identity_dict_iterator_pickle_preserves_remaining_content(
+    source: str, reverse: bool
+) -> None:
+    shared = [0]
+    keys = [[1], [2], [3]]
+    mapping = IdentityDict.fromkeys(keys, shared)
+    inputs: dict[str, Reversible[object]] = {
+        'mapping': mapping,
+        'keys': mapping.keys(),
+        'values': mapping.values(),
+        'items': mapping.items(),
+    }
+    values = inputs[source]
+    iterator = reversed(values) if reverse else iter(values)
+    expected = list(reversed(values) if reverse else values)
+    assert next(iterator) == expected[0]
+    restored, restored_shared = pickle.loads(pickle.dumps((iterator, shared)))
+    remaining = list(restored)
+    assert remaining == list(iterator) == expected[1:]
+    if source == 'values':
+        assert all(value is restored_shared for value in remaining)
+    elif source == 'items':
+        assert all(value is restored_shared for _, value in remaining)
+    assert list(pickle.loads(pickle.dumps(iterator))) == []
+
+    mapping.clear()
+    empty = reversed(values) if reverse else iter(values)
+    assert list(pickle.loads(pickle.dumps(empty))) == []
+
+
+def test_identity_dict_iterator_pickle_does_not_consume_invalidated_iterator() -> None:
+    mapping = IdentityDict(a=1)
+    iterator = iter(mapping.items())
+    mapping['b'] = 2
+    with pytest.raises(RuntimeError, match='changed during iteration'):
+        pickle.dumps(iterator)
+    with pytest.raises(RuntimeError, match='changed during iteration'):
+        next(iterator)
 
 
 def test_identity_dictionary_views_follow_dict_protocol() -> None:

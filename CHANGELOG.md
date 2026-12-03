@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Delegate `str()` on sequence and set proxies and `hash()` on set proxies to their sources.
+- Give shallow copies of mutable CaseFold containers independent storage and preserve subclass state.
+- Support pickling the remaining elements of an IdentityDict iterator in either direction.
+- Accept `key=` in `KeyedOrderedDict.move_to_end()` and improve the typing of mapping factories, unions and views.
+
 - Allow `sequence=` in `SequenceProxy` and `set=` in `SetProxy`.
 - Use vectorcall for `SequenceProxy` and `SetProxy` construction and for forwarding common method calls.
 - Reuse unshared item tuples when iterating over `OrderedDict` and `IdentityDict` items.
