@@ -336,9 +336,11 @@ class _CaseFoldMapping[VT, S: _MappingStorage[Any] = _MappingStorage[VT]](Mappin
         return self._data[folded]
 
     def __eq__(self, other: object, /) -> bool:
-        if not isinstance(other, _CaseFoldMapping):
-            return NotImplemented
-        return self._data == other._data
+        if isinstance(other, _CaseFoldMapping):
+            return self._data == other._data
+        if isinstance(other, Mapping):
+            return self._data == other
+        return NotImplemented
 
     def __contains__(self, key: object, /) -> bool:
         return _contains_folded(self._data, key)

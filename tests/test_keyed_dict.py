@@ -182,12 +182,12 @@ def test_mapping_equality_respects_the_other_mappings_comparison() -> None:
     for values in (KeyedDict([key], key=str), KeyedOrderedDict([key], key=str)):
         for other in (
             NeverEqual(a=key),
-            CaseFoldDict(a=key),
-            FrozenCaseFoldDict(a=key),
             IdentityDict([(key, key)]),
             IdentityDict([([], key)]),
         ):
             assert values != other and other != values
+        for other in (CaseFoldDict(A=key), FrozenCaseFoldDict(A=key)):
+            assert values == other and other == values
         assert values == frozendict.fromkeys('a', key)
 
 

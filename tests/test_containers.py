@@ -1,4 +1,5 @@
 import operator
+from collections import UserDict
 from collections.abc import (
     Callable,
     ItemsView,
@@ -398,14 +399,24 @@ def test_frozen_case_fold_dict_get_and_contains_query_storage() -> None:
 
 
 @pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
-def test_case_fold_dict_comparison_requires_case_fold_dict(
+def test_case_fold_dict_compares_normalized_storage_to_other_mappings(
     factory: Callable[[dict[str, int]], CaseFoldDict[int] | FrozenCaseFoldDict[int]],
 ) -> None:
     mapping = factory({'Straße': 1})
     assert mapping == CaseFoldDict(STRASSE=1) == FrozenCaseFoldDict(strasse=1) == mapping
-    for native in ({'strasse': 1}, frozendict.fromkeys(['strasse'], 1)):
-        assert mapping != native and native != mapping
-        assert mapping.casefolded == native
+    for other in ({'strasse': 1}, frozendict.fromkeys(['strasse'], 1), UserDict(strasse=1)):
+        assert mapping == other and other == mapping
+    assert mapping != {'STRASSE': 1} and {'STRASSE': 1} != mapping
+    assert mapping != IdentityDict([(['strasse'], 1)])
+
+
+def test_frozen_case_fold_dict_and_frozendict_share_equality_and_hash() -> None:
+    folded = FrozenCaseFoldDict(STRASSE=1)
+    native = frozendict.fromkeys(['strasse'], 1)
+    assert folded == native and native == folded
+    assert hash(folded) == hash(native)
+    keys: dict[object, str] = {native: 'value'}
+    assert keys[folded] == 'value'
 
 
 def test_case_folded_exposes_normalized_read_only_storage() -> None:

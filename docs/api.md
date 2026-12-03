@@ -32,7 +32,9 @@ For two native identity operands `A` and `B`, intersection and `isdisjoint()` ta
 
 ## Case-folded containers
 
-`CaseFoldDict`, `FrozenCaseFoldDict`, `CaseFoldSet`, and `FrozenCaseFoldSet` normalize string keys or members with `str.casefold()`. Compare matching CaseFold containers directly, or use `.casefolded` for ordinary comparisons against their normalized storage. Mutable containers return a live proxy, while the frozen mapping and set return a `frozendict` and `frozenset`, respectively. Frozen maps take shallow snapshots and are hashable when their values are hashable. A lookup performs normalization followed by a hash-table probe. Set operators normalize ordinary operands and use the normalized members of CaseFold operands.
+`CaseFoldDict`, `FrozenCaseFoldDict`, `CaseFoldSet`, and `FrozenCaseFoldSet` normalize string keys or members with `str.casefold()`. CaseFold dictionaries compare their normalized storage with the other mapping, using its normalized storage when it is also a CaseFold dictionary. For example, `CaseFoldDict(A=1) == {'a': 1}`. CaseFold sets support direct comparisons with other CaseFold sets and CaseFold keys views. Use `.casefolded` for ordinary comparisons with the normalized set.
+
+Mutable containers return a live proxy from `.casefolded`. The frozen mapping and set return a `frozendict` and `frozenset`, respectively. Frozen maps take shallow snapshots and are hashable when their values are hashable. A lookup performs normalization followed by a hash-table probe. Set operators normalize ordinary operands and use the normalized members of CaseFold operands.
 
 For mutable CaseFold containers, `copy.copy()` creates independent membership and preserves shallow references to stored values and ordinary subclass state.
 
