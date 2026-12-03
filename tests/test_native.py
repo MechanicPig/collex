@@ -1180,8 +1180,7 @@ def test_set_proxy_rejects_unsupported_sources(source: object) -> None:
     with pytest.raises(TypeError) as error:
         SetProxy(cast(Set[int], source))
     assert str(error.value) == (
-        'SetProxy() argument must be a set or a subscriptable container with membership, '
-        f'not {type(source).__name__}'
+        f'SetProxy() argument must support membership testing, not {type(source).__name__}'
     )
 
 
@@ -1210,15 +1209,29 @@ def test_set_proxy_accepts_index_iteration_but_requires_membership() -> None:
         def __contains__(self, value: object) -> bool:
             return value in (1, 3, 5)
 
-    proxy = SetProxy(cast(Sequence[int], Contains()))
+    proxy = SetProxy(Contains())
     assert list(iter(proxy)) == [1, 3, 5]
     assert 3 in proxy
     assert 2 not in proxy
     with pytest.raises(TypeError):
         len(proxy)
 
-    with pytest.raises(TypeError, match='with membership, not Indexed'):
+    with pytest.raises(TypeError, match='must support membership testing, not Indexed'):
         SetProxy(cast(Sequence[int], Indexed()))
+
+
+def test_set_proxy_accepts_membership_without_iteration_and_length() -> None:
+    class Contains:
+        def __contains__(self, value: object) -> bool:
+            return value == 3
+
+    proxy = SetProxy(Contains())
+    assert 3 in proxy
+    assert 2 not in proxy
+    with pytest.raises(TypeError, match='object is not iterable'):
+        iter(proxy)
+    with pytest.raises(TypeError, match='has no len'):
+        len(proxy)
 
 
 @pytest.mark.parametrize(

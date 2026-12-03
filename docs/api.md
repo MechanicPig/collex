@@ -30,7 +30,7 @@ Construction and update from a native keys view into an unused set table reserve
 
 `SequenceProxy`, `SetProxy`, and `MappingProxy` provide live read-only interfaces over their sources and delegate iteration to the backing object.
 
-`SetProxy` accepts sets and objects that pass `PySequence_Check` or `PyMapping_Check` and provide `sq_contains`. This includes `range` and `dict`. A proxy over a dictionary iterates and tests membership by key. The proxy preserves the source's ordering and repeated values, if any. Operations that need iteration, length, or set algebra use the source's corresponding behavior.
+`SetProxy` requires an explicit membership operation through `sq_contains`, which Python classes provide by defining `__contains__`. The constructor accepts sets, ranges, mappings, and sources that support membership alone. A proxy over a dictionary iterates and tests membership by key. The proxy preserves the source's ordering and repeated values, if any. Iteration, length, and set operators depend on the source's corresponding operations.
 
 | Proxy | Forwarded binary operators | Rejected augmented assignments with the proxy on the left |
 | --- | --- | --- |

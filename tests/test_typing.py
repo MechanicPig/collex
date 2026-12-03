@@ -76,6 +76,12 @@ def test_type_inference() -> None:
     proxy = SetProxy({1, 2})
     assert_type(SetProxy(range(3)), SetProxy[int])
     assert_type(SetProxy({'first': 1}), SetProxy[str])
+
+    class Contains:
+        def __contains__(self, value: object) -> bool:
+            return value == 1
+
+    assert_type(SetProxy(Contains()), SetProxy[object])
     assert_type(proxy & {1, 3}, AbstractSet[int])
     assert_type(proxy | {'first'}, AbstractSet[int | str])
     assert_type({'first'} | proxy, set[str | int])
