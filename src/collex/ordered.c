@@ -4,7 +4,6 @@
 #include <Python.h>
 #include <assert.h>
 #include <stddef.h>
-#include <string.h>
 
 #include "ordered.h"
 #include "iteritems.h"
@@ -37,17 +36,10 @@ odict_dict_value_ref(PyObject *mapping, PyObject *key, Py_hash_t hash)
 #define OrderedDict_Check(op) PyObject_TypeCheck((PyObject *)(op), &OrderedDictType)
 #define OrderedDict_CheckExact(op) Py_IS_TYPE((PyObject *)(op), &OrderedDictType)
 
-/* The inherited dict-view slots expect the CPython dict-view layout.
-   Module initialization checks the layout size before preparing the types. */
-typedef struct {
-    PyObject_HEAD
-    PyDictObject *dv_dict;
-} OrderedDictViewObject;
-
 static PyObject *
 odictview_new(PyObject *op, PyTypeObject *type)
 {
-    OrderedDictViewObject *view = PyObject_GC_New(OrderedDictViewObject, type);
+    _PyDictViewObject *view = PyObject_GC_New(_PyDictViewObject, type);
     if (view != NULL) {
         view->dv_dict = (PyDictObject *)Py_NewRef(op);
         PyObject_GC_Track(view);
@@ -1719,7 +1711,7 @@ odictiter_new(OrderedDictObject *od, int kind)
 static PyObject *
 odictkeys_iter(PyObject *op)
 {
-    OrderedDictViewObject *dv = (OrderedDictViewObject*)op;
+    _PyDictViewObject *dv = (_PyDictViewObject *)op;
     if (dv->dv_dict == NULL) {
         Py_RETURN_NONE;
     }
@@ -1730,7 +1722,7 @@ odictkeys_iter(PyObject *op)
 static PyObject *
 odictkeys_reversed(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
-    OrderedDictViewObject *dv = (OrderedDictViewObject*)op;
+    _PyDictViewObject *dv = (_PyDictViewObject *)op;
     if (dv->dv_dict == NULL) {
         Py_RETURN_NONE;
     }
@@ -1788,7 +1780,7 @@ odictkeys_new(PyObject *od, PyObject *Py_UNUSED(ignored))
 static PyObject *
 odictitems_iter(PyObject *op)
 {
-    OrderedDictViewObject *dv = (OrderedDictViewObject*)op;
+    _PyDictViewObject *dv = (_PyDictViewObject *)op;
     if (dv->dv_dict == NULL) {
         Py_RETURN_NONE;
     }
@@ -1799,7 +1791,7 @@ odictitems_iter(PyObject *op)
 static PyObject *
 odictitems_reversed(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
-    OrderedDictViewObject *dv = (OrderedDictViewObject*)op;
+    _PyDictViewObject *dv = (_PyDictViewObject *)op;
     if (dv->dv_dict == NULL) {
         Py_RETURN_NONE;
     }
@@ -1857,7 +1849,7 @@ odictitems_new(PyObject *od, PyObject *Py_UNUSED(ignored))
 static PyObject *
 odictvalues_iter(PyObject *op)
 {
-    OrderedDictViewObject *dv = (OrderedDictViewObject*)op;
+    _PyDictViewObject *dv = (_PyDictViewObject *)op;
     if (dv->dv_dict == NULL) {
         Py_RETURN_NONE;
     }
@@ -1868,7 +1860,7 @@ odictvalues_iter(PyObject *op)
 static PyObject *
 odictvalues_reversed(PyObject *op, PyObject *Py_UNUSED(ignored))
 {
-    OrderedDictViewObject *dv = (OrderedDictViewObject*)op;
+    _PyDictViewObject *dv = (_PyDictViewObject *)op;
     if (dv->dv_dict == NULL) {
         Py_RETURN_NONE;
     }
@@ -2084,9 +2076,9 @@ static struct PyModuleDef ordered_module = {
 PyMODINIT_FUNC
 PyInit__ordered(void)
 {
-    if (PyDictKeys_Type.tp_basicsize != (Py_ssize_t)sizeof(OrderedDictViewObject) ||
-        PyDictItems_Type.tp_basicsize != (Py_ssize_t)sizeof(OrderedDictViewObject) ||
-        PyDictValues_Type.tp_basicsize != (Py_ssize_t)sizeof(OrderedDictViewObject)) {
+    if (PyDictKeys_Type.tp_basicsize != (Py_ssize_t)sizeof(_PyDictViewObject) ||
+        PyDictItems_Type.tp_basicsize != (Py_ssize_t)sizeof(_PyDictViewObject) ||
+        PyDictValues_Type.tp_basicsize != (Py_ssize_t)sizeof(_PyDictViewObject)) {
         PyErr_SetString(PyExc_ImportError, "unsupported CPython dictionary view layout");
         return NULL;
     }
@@ -2095,16 +2087,13 @@ PyInit__ordered(void)
         return NULL;
     }
     PyObject *keys = PyObject_CallMethod(probe, "keys", NULL);
-    PyDictObject *owner = NULL;
-    if (keys != NULL) {
-        memcpy(&owner, (char *)keys + offsetof(OrderedDictViewObject, dv_dict), sizeof(owner));
-        Py_DECREF(keys);
-    }
-    int layout_matches = (PyObject *)owner == probe;
-    Py_DECREF(probe);
     if (keys == NULL) {
+        Py_DECREF(probe);
         return NULL;
     }
+    int layout_matches = (PyObject *)((_PyDictViewObject *)keys)->dv_dict == probe;
+    Py_DECREF(keys);
+    Py_DECREF(probe);
     if (!layout_matches) {
         PyErr_SetString(PyExc_ImportError, "unsupported CPython dictionary view owner layout");
         return NULL;
