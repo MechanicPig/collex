@@ -76,6 +76,7 @@ static int odict_insert_hash(OrderedDictObject *, PyObject *, PyObject *,
 #define ODICT_CAST(op) ((OrderedDictObject *)(op))
 #define ODICT_STATE_RESERVED_BITS 1
 #define ODICT_BUSY ((size_t)1)
+#define ODICT_STATE_INC(od) ((od)->od_state += (size_t)1 << ODICT_STATE_RESERVED_BITS)
 
 static inline size_t
 odict_version(const OrderedDictObject *od)
@@ -223,7 +224,7 @@ odict_add_head(OrderedDictObject *od, OrderedDictNode *node)
     else
         ODICT_NODE_PREV(ODICT_FIRST(od)) = node;
     ODICT_FIRST(od) = node;
-    od->od_state += (size_t)1 << ODICT_STATE_RESERVED_BITS;
+    ODICT_STATE_INC(od);
 }
 
 static void
@@ -236,7 +237,7 @@ odict_add_tail(OrderedDictObject *od, OrderedDictNode *node)
     else
         ODICT_NODE_NEXT(ODICT_LAST(od)) = node;
     ODICT_LAST(od) = node;
-    od->od_state += (size_t)1 << ODICT_STATE_RESERVED_BITS;
+    ODICT_STATE_INC(od);
 }
 
 static void
@@ -262,7 +263,7 @@ odict_unlink_node(OrderedDictObject *od, OrderedDictNode *node)
 
     ODICT_NODE_PREV(node) = NULL;
     ODICT_NODE_NEXT(node) = NULL;
-    od->od_state += (size_t)1 << ODICT_STATE_RESERVED_BITS;
+    ODICT_STATE_INC(od);
 }
 
 /* Remove the index entry, unlink the node, and release it. */
@@ -287,7 +288,7 @@ odict_clear_nodes(OrderedDictObject *od)
 
     OrderedDictNode *node = ODICT_FIRST(od);
     ODICT_FIRST(od) = ODICT_LAST(od) = NULL;
-    od->od_state += (size_t)1 << ODICT_STATE_RESERVED_BITS;
+    ODICT_STATE_INC(od);
     while (node != NULL) {
         OrderedDictNode *next = node->next;
         odictnode_dealloc(node);
@@ -860,7 +861,7 @@ odict_insert_node_before(OrderedDictObject *od, OrderedDictNode *node, OrderedDi
         node->next = next;
         next->prev->next = node;
         next->prev = node;
-        od->od_state += (size_t)1 << ODICT_STATE_RESERVED_BITS;
+        ODICT_STATE_INC(od);
     }
 }
 
@@ -1087,7 +1088,7 @@ odict_rename_key(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
         self->od_nodes[old_index] = NULL;
         self->od_nodes[new_index] = node;
     }
-    self->od_state += (size_t)1 << ODICT_STATE_RESERVED_BITS;
+    ODICT_STATE_INC(self);
     _PyDict_NotifyEvent(PyDict_EVENT_DELETED, &self->od_dict, removed_key, NULL);
     result = Py_None;
 
