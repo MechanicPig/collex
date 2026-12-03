@@ -6,7 +6,9 @@ from collections.abc import (
     Iterable,
     Iterator,
     KeysView,
+    Mapping,
     MutableMapping,
+    Set as AbstractSet,
     ValuesView,
 )
 from copy import copy
@@ -399,14 +401,29 @@ def test_frozen_case_fold_dict_get_and_contains_query_storage() -> None:
 
 
 @pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
-def test_case_fold_dict_compares_normalized_storage_to_other_mappings(
+def test_case_fold_dict_compares_native_storage_and_defers_to_custom_mappings(
     factory: Callable[[dict[str, int]], CaseFoldDict[int] | FrozenCaseFoldDict[int]],
 ) -> None:
+    class NativeDict(dict[str, int]):
+        pass
+
+    class LookupDict(UserDict[str, int]):
+        def __eq__(self, other: object, /) -> bool:
+            if not isinstance(other, Mapping):
+                return NotImplemented
+            return len(other) == 1 and other.get('STRASSE') == 1
+
     mapping = factory({'Straße': 1})
     assert mapping == CaseFoldDict(STRASSE=1) == FrozenCaseFoldDict(strasse=1) == mapping
-    for other in ({'strasse': 1}, frozendict.fromkeys(['strasse'], 1), UserDict(strasse=1)):
+    for other in ({'strasse': 1}, frozendict.fromkeys(['strasse'], 1), NativeDict(strasse=1)):
+        assert mapping.__eq__(other) is True
         assert mapping == other and other == mapping
     assert mapping != {'STRASSE': 1} and {'STRASSE': 1} != mapping
+    for other in (UserDict(strasse=1), LookupDict(STRASSE=1)):
+        assert mapping.__eq__(other) is NotImplemented
+        assert mapping == other and other == mapping
+    upper = UserDict(STRASSE=1)
+    assert mapping != upper and upper != mapping
     assert mapping != IdentityDict([(['strasse'], 1)])
 
 
@@ -506,14 +523,26 @@ def test_case_fold_set_comparisons_and_algebra(
     assert members == CaseFoldSet(['STRASSE', 'EVEREST']) == FrozenCaseFoldSet(members)
     assert members > FrozenCaseFoldSet(['EVEREST'])
     assert members < CaseFoldSet(['STRASSE', 'EVEREST', 'CELESTE'])
-    for native in ({'strasse', 'everest'}, frozenset({'strasse', 'everest'})):
-        assert members != native and native != members
+
+    class NativeSet(set[str]):
+        pass
+
+    for native in (
+        {'strasse', 'everest'},
+        frozenset({'strasse', 'everest'}),
+        NativeSet({'strasse', 'everest'}),
+    ):
+        assert members.__eq__(native) is True
+        assert members == native and native == members
+        assert members <= native and native <= members
+        assert members >= native and native >= members
+        assert not (members < native or native < members)
+        assert not (members > native or native > members)
         assert members.casefolded == native
-        for compare in (operator.lt, operator.le, operator.gt, operator.ge):
-            with pytest.raises(TypeError):
-                compare(members, native)
-            with pytest.raises(TypeError):
-                compare(native, members)
+    assert members > {'everest'} and {'everest'} < members
+    assert members < frozenset({'strasse', 'everest', 'celeste'})
+    assert members != {'STRASSE', 'everest'} and {'STRASSE', 'everest'} != members
+    assert not members >= {'STRASSE'}
     assert members.isdisjoint([None, 'Celeste'])
     assert not members.isdisjoint(['STRASSE'])
     assert members.issubset(['STRASSE', 'EVEREST', 'Celeste'])
@@ -686,6 +715,39 @@ def test_case_fold_key_view_results_keep_folded_membership(
         assert isinstance(result, CaseFoldSet)
         assert result.casefolded == expected
         assert all(key.upper() in result for key in expected)
+
+
+@pytest.mark.parametrize('factory', [CaseFoldSet, FrozenCaseFoldSet])
+def test_case_fold_set_defers_comparison_to_custom_sets(
+    factory: Callable[[list[str]], CaseFoldSet | FrozenCaseFoldSet],
+) -> None:
+    class PlainSet(AbstractSet[str]):
+        def __len__(self) -> int:
+            return 1
+
+        def __iter__(self) -> Iterator[str]:
+            return iter(('STRASSE',))
+
+        def __contains__(self, other: object, /) -> bool:
+            return other == 'STRASSE'
+
+    folded = factory(['Straße'])
+    plain = PlainSet()
+    assert folded.__eq__(plain) is NotImplemented
+    assert folded.__ge__(plain) is NotImplemented
+    assert folded.__le__(plain) is NotImplemented
+    assert folded == plain and plain == folded
+    assert folded >= plain and plain <= folded
+    assert not (folded <= plain or plain >= folded)
+
+
+def test_frozen_case_fold_set_and_frozenset_share_equality_and_hash() -> None:
+    folded = FrozenCaseFoldSet(['Straße'])
+    native = frozenset({'strasse'})
+    assert folded == native and native == folded
+    assert hash(folded) == hash(native)
+    keys: dict[object, str] = {native: 'value'}
+    assert keys[folded] == 'value'
 
 
 def test_case_fold_views_compare_with_corresponding_case_fold_views() -> None:

@@ -110,30 +110,40 @@ class _CaseFoldSetOperations[S: _SetStorage](AbstractSet[str]):
     __slots__ = ()
     _data: S
 
+    def _comparison_operand(self, other: object, /) -> AbstractSet[object] | None:
+        if isinstance(other, _CaseFoldSetOperations):
+            return other._data
+        return None
+
     def __eq__(self, other: object, /) -> bool:
-        if not isinstance(other, _CaseFoldSetOperations):
+        members = self._comparison_operand(other)
+        if members is None:
             return NotImplemented
-        return self._data == other._data
+        return self._data == members
 
     def __le__(self, other: AbstractSet[object], /) -> bool:
-        if not isinstance(other, _CaseFoldSetOperations):
+        members = self._comparison_operand(other)
+        if members is None:
             return NotImplemented
-        return self._data <= other._data
+        return self._data <= members
 
     def __lt__(self, other: AbstractSet[object], /) -> bool:
-        if not isinstance(other, _CaseFoldSetOperations):
+        members = self._comparison_operand(other)
+        if members is None:
             return NotImplemented
-        return self._data < other._data
+        return self._data < members
 
     def __ge__(self, other: AbstractSet[object], /) -> bool:
-        if not isinstance(other, _CaseFoldSetOperations):
+        members = self._comparison_operand(other)
+        if members is None:
             return NotImplemented
-        return self._data >= other._data
+        return self._data >= members
 
     def __gt__(self, other: AbstractSet[object], /) -> bool:
-        if not isinstance(other, _CaseFoldSetOperations):
+        members = self._comparison_operand(other)
+        if members is None:
             return NotImplemented
-        return self._data > other._data
+        return self._data > members
 
     def isdisjoint(self, other: Iterable[object], /) -> bool:
         if isinstance(other, _CaseFoldSetOperations):
@@ -142,6 +152,11 @@ class _CaseFoldSetOperations[S: _SetStorage](AbstractSet[str]):
 
 
 class _CaseFoldSet[S: set[str] | frozenset[str]](_CaseFoldSetOperations[S]):
+    def _comparison_operand(self, other: object, /) -> AbstractSet[object] | None:
+        if isinstance(other, (set, frozenset)):
+            return other
+        return super()._comparison_operand(other)
+
     @classmethod
     @abstractmethod
     def _from_storage(cls, storage: AbstractSet[str]) -> Self: ...
@@ -338,7 +353,7 @@ class _CaseFoldMapping[VT, S: _MappingStorage[Any] = _MappingStorage[VT]](Mappin
     def __eq__(self, other: object, /) -> bool:
         if isinstance(other, _CaseFoldMapping):
             return self._data == other._data
-        if isinstance(other, Mapping):
+        if isinstance(other, (dict, frozendict)):
             return self._data == other
         return NotImplemented
 

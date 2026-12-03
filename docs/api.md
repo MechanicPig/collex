@@ -32,9 +32,13 @@ For two native identity operands `A` and `B`, intersection and `isdisjoint()` ta
 
 ## Case-folded containers
 
-`CaseFoldDict`, `FrozenCaseFoldDict`, `CaseFoldSet`, and `FrozenCaseFoldSet` normalize string keys or members with `str.casefold()`. CaseFold dictionaries compare their normalized storage with the other mapping, using its normalized storage when it is also a CaseFold dictionary. For example, `CaseFoldDict(A=1) == {'a': 1}`. CaseFold sets support direct comparisons with other CaseFold sets and CaseFold keys views. Use `.casefolded` for ordinary comparisons with the normalized set.
+`CaseFoldDict`, `FrozenCaseFoldDict`, `CaseFoldSet`, and `FrozenCaseFoldSet` normalize string keys or members with `str.casefold()`. Comparisons within the CaseFold mapping or set family use both operands' normalized storage. Like `OrderedDict`, these containers also recognize their native counterparts and subclasses. The mapping compares with `dict` and `frozendict`, while the set compares with `set` and `frozenset`. Native operands keep their own keys or members, so `CaseFoldDict(A=1) == {'a': 1}` and `CaseFoldSet(['A']) == {'a'}`. Neither matches its uppercase counterpart.
 
-Mutable containers return a live proxy from `.casefolded`. The frozen mapping and set return a `frozendict` and `frozenset`, respectively. Frozen maps take shallow snapshots and are hashable when their values are hashable. A lookup performs normalization followed by a hash-table probe. Set operators normalize ordinary operands and use the normalized members of CaseFold operands.
+Keeping native keys and members intact avoids collapsing distinct inputs during comparison. A frozen CaseFold container and a native frozen container with matching stored data have the same hash.
+
+For other operands, comparison returns `NotImplemented` so a custom mapping or set can apply its own comparison rules. For example, an ABC set using the default comparison can match an uppercase member through a CaseFold set's membership test. Use `.casefolded` to pass the normalized storage to standard mapping or set comparisons. CaseFold keys views compare with each other and with CaseFold sets. CaseFold items views compare with each other.
+
+Mutable containers return a live proxy from `.casefolded`. The frozen mapping and set return a `frozendict` and `frozenset`, respectively. Frozen maps take shallow snapshots and are hashable when their values are hashable. A lookup performs normalization followed by a hash-table probe. Set algebra operators normalize ordinary operands and use the normalized members of CaseFold operands.
 
 For mutable CaseFold containers, `copy.copy()` creates independent membership and preserves shallow references to stored values and ordinary subclass state.
 
