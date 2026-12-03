@@ -32,8 +32,6 @@ Construction and update from a native keys view into an unused set table reserve
 
 The source can be passed positionally or by keyword as `SequenceProxy(sequence=...)`, `SetProxy(collection=...)`, or `MappingProxy(mapping=...)`.
 
-`SetProxy` requires an explicit membership operation through `sq_contains`, which Python classes provide by defining `__contains__`. The constructor accepts sets, ranges, mappings, and sources that support membership alone. A proxy over a dictionary iterates and tests membership by key. The proxy preserves the source's ordering and repeated values, if any. Iteration, length, and set operators depend on the source's corresponding operations.
-
 | Proxy | Forwarded binary operators | Rejected augmented assignments with the proxy on the left |
 | --- | --- | --- |
 | `SequenceProxy` | `+`, `*` | `+=`, `*=` |

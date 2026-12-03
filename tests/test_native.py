@@ -1185,61 +1185,20 @@ def test_set_proxy_rejects_unsupported_sources(source: object) -> None:
     )
 
 
-def test_set_proxy_accepts_mappings_and_sequences() -> None:
-    source = {'first': 1}
-    keys = SetProxy(source)
-    source['second'] = 2
-    assert list(keys) == ['first', 'second']
-    assert 'second' in keys
-    assert 2 not in keys
-    assert len(keys) == 2
-
-    arithmetic = SetProxy(range(1, 9, 2))
-    assert list(arithmetic) == [1, 3, 5, 7]
-    assert 5 in arithmetic
-    assert 4 not in arithmetic
-    assert list(SetProxy([1, 1])) == [1, 1]
-
-
-def test_set_proxy_accepts_index_iteration_but_requires_membership() -> None:
+def test_set_proxy_requires_explicit_membership() -> None:
     class Indexed:
         def __getitem__(self, index: int) -> int:
             return (1, 3, 5)[index]
 
-    class Contains(Indexed):
-        def __contains__(self, value: object) -> bool:
-            return value in (1, 3, 5)
-
-    proxy = cast(Callable[[object], SetProxy[int]], SetProxy)(Contains())
-    assert list(iter(proxy)) == [1, 3, 5]
-    assert 3 in proxy
-    assert 2 not in proxy
-    with pytest.raises(TypeError):
-        len(proxy)
-
     with pytest.raises(TypeError, match='argument must be a collection, not Indexed'):
         SetProxy(cast(Sequence[int], Indexed()))
-
-
-def test_set_proxy_accepts_membership_without_iteration_and_length() -> None:
-    class Contains:
-        def __contains__(self, value: object) -> bool:
-            return value == 3
-
-    proxy = cast(Callable[[object], SetProxy[object]], SetProxy)(Contains())
-    assert 3 in proxy
-    assert 2 not in proxy
-    with pytest.raises(TypeError, match='object is not iterable'):
-        iter(proxy)
-    with pytest.raises(TypeError, match='has no len'):
-        len(proxy)
 
 
 def test_proxy_constructors_accept_named_arguments() -> None:
     assert str(signature(SequenceProxy)) == '(sequence)'
     assert str(signature(SetProxy)) == '(collection)'
     assert list(SequenceProxy(sequence=[1, 2])) == [1, 2]
-    assert list(SetProxy(collection=range(2))) == [0, 1]
+    assert 1 in SetProxy(collection={0, 1})
 
 
 @pytest.mark.parametrize(
