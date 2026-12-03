@@ -1,5 +1,7 @@
-from collections.abc import Collection, Container, Iterable, Iterator, Sequence, Set as AbstractSet
-from typing import Any, Self, SupportsIndex, final, overload
+from collections.abc import Container, Iterable, Iterator, Sequence, Set as AbstractSet
+from typing import Any, Protocol, Self, SupportsIndex, final, overload
+
+class IterableContainer[T](Iterable[T], Container[Any], Protocol): ...
 
 @final
 class SequenceProxy[T](Sequence[T]):
@@ -26,7 +28,7 @@ class SequenceProxy[T](Sequence[T]):
 @final
 class SetProxy[T](AbstractSet[T]):
     @overload
-    def __new__(cls, source: Collection[T], /) -> Self: ...
+    def __new__(cls, source: IterableContainer[T], /) -> Self: ...
     @overload
     def __new__(cls, source: Container[Any], /) -> SetProxy[object]: ...
     def __contains__(self, other: object, /) -> bool: ...
