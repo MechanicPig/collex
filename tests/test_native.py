@@ -1166,11 +1166,50 @@ def test_sequence_proxy_rejects_native_dicts(source: object) -> None:
     )
 
 
-@pytest.mark.parametrize('source', [[], {}, 0])
-def test_set_proxy_rejects_non_sets(source: object) -> None:
+@pytest.mark.parametrize('source', [0, object(), iter([])])
+def test_set_proxy_rejects_unsupported_sources(source: object) -> None:
     with pytest.raises(TypeError) as error:
         SetProxy(cast(Set[int], source))
-    assert str(error.value) == f'SetProxy() argument must be a set, not {type(source).__name__}'
+    assert str(error.value) == (
+        'SetProxy() argument must be a set or a subscriptable container with membership, '
+        f'not {type(source).__name__}'
+    )
+
+
+def test_set_proxy_accepts_mappings_and_sequences() -> None:
+    source = {'first': 1}
+    keys = SetProxy(source)
+    source['second'] = 2
+    assert list(keys) == ['first', 'second']
+    assert 'second' in keys
+    assert 2 not in keys
+    assert len(keys) == 2
+
+    arithmetic = SetProxy(range(1, 9, 2))
+    assert list(arithmetic) == [1, 3, 5, 7]
+    assert 5 in arithmetic
+    assert 4 not in arithmetic
+    assert list(SetProxy([1, 1])) == [1, 1]
+
+
+def test_set_proxy_accepts_index_iteration_but_requires_membership() -> None:
+    class Indexed:
+        def __getitem__(self, index: int) -> int:
+            return (1, 3, 5)[index]
+
+    class Contains(Indexed):
+        def __contains__(self, value: object) -> bool:
+            return value in (1, 3, 5)
+
+    proxy = SetProxy(cast(Sequence[int], Contains()))
+    assert list(iter(proxy)) == [1, 3, 5]
+    assert 3 in proxy
+    assert 2 not in proxy
+    with pytest.raises(TypeError):
+        len(proxy)
+
+    with pytest.raises(TypeError, match='with membership, not Indexed'):
+        SetProxy(cast(Sequence[int], Indexed()))
 
 
 @pytest.mark.parametrize(

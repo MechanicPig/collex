@@ -236,22 +236,28 @@ setproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
     if (source == NULL) {
         return NULL;
     }
-    if (!PyAnySet_Check(source)) {
-        /* The static type uses the single-phase module in this interpreter. */
-        PyObject *module = PyState_FindModule(&proxy_module);
-        proxy_state *state = module == NULL ? NULL : PyModule_GetState(module);
-        if (state == NULL || state->set_abc == NULL) {
-            PyErr_SetString(PyExc_RuntimeError, "SetProxy module state is unavailable");
-            return NULL;
-        }
-        int is_set = PyObject_IsInstance(source, state->set_abc);
-        if (is_set <= 0) {
-            if (is_set == 0) {
-                return PyErr_Format(PyExc_TypeError, "SetProxy() argument must be a set, not %s",
-                                    Py_TYPE(source)->tp_name);
-            }
-            return NULL;
-        }
+    PySequenceMethods *sequence = Py_TYPE(source)->tp_as_sequence;
+    if (PyAnySet_Check(source) ||
+        (sequence != NULL && sequence->sq_contains != NULL &&
+         (PySequence_Check(source) || PyMapping_Check(source)))) {
+        return proxy_alloc(type, source);
+    }
+
+    /* Registered sets can provide membership without subscripting. */
+    PyObject *module = PyState_FindModule(&proxy_module);
+    proxy_state *state = module == NULL ? NULL : PyModule_GetState(module);
+    if (state == NULL || state->set_abc == NULL) {
+        PyErr_SetString(PyExc_RuntimeError, "SetProxy module state is unavailable");
+        return NULL;
+    }
+    int is_set = PyObject_IsInstance(source, state->set_abc);
+    if (is_set < 0) {
+        return NULL;
+    }
+    if (is_set == 0) {
+        return PyErr_Format(PyExc_TypeError,
+                            "SetProxy() argument must be a set or a subscriptable container "
+                            "with membership, not %s", Py_TYPE(source)->tp_name);
     }
     return proxy_alloc(type, source);
 }
