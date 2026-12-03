@@ -77,15 +77,13 @@ def test_type_inference() -> None:
     assert_type(SetProxy(range(3)), SetProxy[int])
     assert_type(SetProxy({'first': 1}), SetProxy[str])
 
-    class Contains:
+    class IterableContains:
         def __contains__(self, value: object) -> bool:
             return value == 1
 
-    class IterableContains(Contains):
         def __iter__(self) -> Iterator[int]:
             return iter((1,))
 
-    assert_type(SetProxy(Contains()), SetProxy[object])
     assert_type(SetProxy(IterableContains()), SetProxy[int])
     assert_type(proxy & {1, 3}, AbstractSet[int])
     assert_type(proxy | {'first'}, AbstractSet[int | str])

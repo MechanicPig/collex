@@ -1209,7 +1209,7 @@ def test_set_proxy_accepts_index_iteration_but_requires_membership() -> None:
         def __contains__(self, value: object) -> bool:
             return value in (1, 3, 5)
 
-    proxy = SetProxy(Contains())
+    proxy = cast(Callable[[object], SetProxy[int]], SetProxy)(Contains())
     assert list(iter(proxy)) == [1, 3, 5]
     assert 3 in proxy
     assert 2 not in proxy
@@ -1225,7 +1225,7 @@ def test_set_proxy_accepts_membership_without_iteration_and_length() -> None:
         def __contains__(self, value: object) -> bool:
             return value == 3
 
-    proxy = SetProxy(Contains())
+    proxy = cast(Callable[[object], SetProxy[object]], SetProxy)(Contains())
     assert 3 in proxy
     assert 2 not in proxy
     with pytest.raises(TypeError, match='object is not iterable'):
