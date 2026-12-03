@@ -73,7 +73,7 @@ def test_type_inference() -> None:
     assert_type(sequence < [2, 3], bool)
     assert_type([1] <= sequence, bool)
 
-    proxy = SetProxy(collection={1, 2})
+    proxy = SetProxy(set={1, 2})
     assert_type(proxy, SetProxy[int])
 
     class IterableContains:

@@ -30,7 +30,7 @@ Construction and update from a native keys view into an unused set table reserve
 
 `SequenceProxy`, `SetProxy`, and `MappingProxy` provide live read-only interfaces over their sources and delegate iteration to the backing object.
 
-The source can be passed positionally or by keyword as `SequenceProxy(sequence=...)`, `SetProxy(collection=...)`, or `MappingProxy(mapping=...)`.
+The source can be passed positionally or by keyword as `SequenceProxy(sequence=...)`, `SetProxy(set=...)`, or `MappingProxy(mapping=...)`.
 
 | Proxy | Forwarded binary operators | Rejected augmented assignments with the proxy on the left |
 | --- | --- | --- |

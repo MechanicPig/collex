@@ -1180,9 +1180,7 @@ def test_sequence_proxy_rejects_frozendict_subclass_with_getitem() -> None:
 def test_set_proxy_rejects_unsupported_sources(source: object) -> None:
     with pytest.raises(TypeError) as error:
         SetProxy(cast(Set[int], source))
-    assert (
-        str(error.value) == f'SetProxy() argument must be a collection, not {type(source).__name__}'
-    )
+    assert str(error.value) == f'SetProxy() argument must be a set, not {type(source).__name__}'
 
 
 def test_set_proxy_requires_explicit_membership() -> None:
@@ -1190,20 +1188,20 @@ def test_set_proxy_requires_explicit_membership() -> None:
         def __getitem__(self, index: int) -> int:
             return (1, 3, 5)[index]
 
-    with pytest.raises(TypeError, match='argument must be a collection, not Indexed'):
+    with pytest.raises(TypeError, match='argument must be a set, not Indexed'):
         SetProxy(cast(Sequence[int], Indexed()))
 
 
 def test_proxy_constructors_accept_named_arguments() -> None:
     assert str(signature(SequenceProxy)) == '(sequence)'
-    assert str(signature(SetProxy)) == '(collection)'
+    assert str(signature(SetProxy)) == '(set)'
     assert list(SequenceProxy(sequence=[1, 2])) == [1, 2]
-    assert 1 in SetProxy(collection={0, 1})
+    assert 1 in SetProxy(set={0, 1})
 
 
 @pytest.mark.parametrize(
     ('factory', 'name', 'parameter'),
-    [(SequenceProxy, 'SequenceProxy', 'sequence'), (SetProxy, 'SetProxy', 'collection')],
+    [(SequenceProxy, 'SequenceProxy', 'sequence'), (SetProxy, 'SetProxy', 'set')],
 )
 @pytest.mark.parametrize(
     ('args', 'kwargs'),

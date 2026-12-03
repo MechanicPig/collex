@@ -227,18 +227,18 @@ sequenceproxy_imul(PyObject *Py_UNUSED(self), PyObject *Py_UNUSED(other))
 static PyObject *
 setproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
-    static const char *const keywords[] = {"collection", NULL};
+    static const char *const keywords[] = {"set", NULL};
     static _PyArg_Parser parser = {.keywords = keywords, .fname = "SetProxy"};
-    PyObject *collection = proxy_parse_arg(args, kwargs, &parser);
-    if (collection == NULL) {
+    PyObject *set = proxy_parse_arg(args, kwargs, &parser);
+    if (set == NULL) {
         return NULL;
     }
-    PySequenceMethods *sequence = Py_TYPE(collection)->tp_as_sequence;
+    PySequenceMethods *sequence = Py_TYPE(set)->tp_as_sequence;
     if (sequence == NULL || sequence->sq_contains == NULL) {
-        return PyErr_Format(PyExc_TypeError, "SetProxy() argument must be a collection, not %s",
-                            Py_TYPE(collection)->tp_name);
+        return PyErr_Format(PyExc_TypeError, "SetProxy() argument must be a set, not %s",
+                            Py_TYPE(set)->tp_name);
     }
-    return proxy_alloc(type, collection);
+    return proxy_alloc(type, set);
 }
 
 static PyObject *
@@ -380,7 +380,7 @@ static PyTypeObject SetProxyType = {
     .tp_as_sequence = &setproxy_as_sequence,
     .tp_hash = PyObject_HashNotImplemented,
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-    .tp_doc = "SetProxy(collection)\n--\n\nLive read-only view of a container.",
+    .tp_doc = "SetProxy(set)\n--\n\nLive read-only view of a set.",
     .tp_traverse = proxy_traverse,
     .tp_clear = proxy_clear,
     .tp_richcompare = proxy_richcompare,
