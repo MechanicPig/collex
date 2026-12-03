@@ -390,8 +390,8 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT, dict[str, VT]], MutableMapping[str, 
         self.update(other, **kwargs)
 
     @classmethod
-    def fromkeys[S = None](cls, iterable: Iterable[str], value: S = None, /) -> CaseFoldDict[S]:
-        return cast(type[CaseFoldDict[S]], cls)(zip(iterable, repeat(value)))
+    def fromkeys[T = None](cls, iterable: Iterable[str], value: T = None, /) -> CaseFoldDict[T]:
+        return cast(type[CaseFoldDict[T]], cls)(zip(iterable, repeat(value)))
 
     @property
     def casefolded(self) -> MappingProxy[str, VT]:
@@ -509,10 +509,10 @@ class FrozenCaseFoldDict[VT](_CaseFoldMapping[VT, frozendict[str, VT]]):
         return self
 
     @classmethod
-    def fromkeys[S = None](
-        cls, iterable: Iterable[str], value: S = None, /
-    ) -> FrozenCaseFoldDict[S]:
-        return cast(type[FrozenCaseFoldDict[S]], cls)(zip(iterable, repeat(value)))
+    def fromkeys[T = None](
+        cls, iterable: Iterable[str], value: T = None, /
+    ) -> FrozenCaseFoldDict[T]:
+        return cast(type[FrozenCaseFoldDict[T]], cls)(zip(iterable, repeat(value)))
 
     @property
     def casefolded(self) -> frozendict[str, VT]:
