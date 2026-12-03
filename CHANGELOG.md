@@ -1,20 +1,29 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-03
 
-- Compare derived-key mappings with other mappings through their native equality protocols.
-- Compare CaseFold dictionaries, sets, keys views and items views directly with native counterparts using their normalized storage. Defer to custom mappings and sets for cross-type comparison.
+### Ordered, derived-key and identity containers
 
-- Delegate `str()` on sequence and set proxies and `hash()` on set proxies to their sources.
-- Give shallow copies of mutable CaseFold containers independent storage and preserve subclass state.
-- Support pickling the remaining elements of an IdentityDict iterator in either direction.
-- Accept `key=` in `KeyedOrderedDict.move_to_end()` and improve the typing of mapping factories, unions and views.
-
-- Allow `sequence=` in `SequenceProxy` and `set=` in `SetProxy`.
-- Use vectorcall for `SequenceProxy` and `SetProxy` construction and for forwarding common method calls.
-- Reuse unshared item tuples when iterating over `OrderedDict` and `IdentityDict` items.
 - Add `OrderedDict.rename_key(old, new)` to change a key while preserving its value and position.
-- Reduce `OrderedDict.move_to_end()` argument parsing overhead for positional calls and calls with a positional key and `last=`.
+- Accept `key=` in `KeyedOrderedDict.move_to_end()` and delegate cross-type equality to the backing mapping.
+- Support pickling the remaining elements of forward and reverse `IdentityDict` iterators, including key, value and item iterators.
+- Register identity containers and views with the corresponding `collections.abc` classes.
+
+### Case-folded containers
+
+- Compare CaseFold dictionaries, sets, keys views and items views directly with native counterparts using stored keys and members. For example, `CaseFoldDict(A=1) == {'a': 1}` and `CaseFoldSet(['A']) == {'a'}`. Custom mapping and set operands can supply their own comparison.
+- Give shallow copies of mutable CaseFold containers independent storage while preserving shallow references to values and subclass state.
+
+### Read-only proxies
+
+- Accept the source by keyword as `SequenceProxy(sequence=...)` or `SetProxy(set=...)`, and align constructor errors with `MappingProxy`.
+- Delegate `str()` on both proxies and `hash()` on `SetProxy` to their sources.
+
+### Performance and typing
+
+- Use vectorcall for sequence and set proxy construction and common method calls. Reduce argument parsing overhead in common `OrderedDict.move_to_end()` calls.
+- Reuse unshared item tuples in `OrderedDict` and `IdentityDict` iterators.
+- Improve typing for mapping factories, unions, keyword arguments and CaseFold items views.
 
 ## 0.2.0 - 2026-12-03
 
