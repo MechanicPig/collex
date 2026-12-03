@@ -23,6 +23,11 @@ collex = { editable_mode = "strict" }
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.pytest.ini_options]
+markers = [
+    "implementation: regression tests for current implementation strategies and native safety paths",
+]
+
 [tool.ruff]
 line-length = 100
 target-version = "py315"

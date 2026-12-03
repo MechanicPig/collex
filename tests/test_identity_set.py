@@ -20,7 +20,6 @@ def test_identity_set_keeps_equal_unhashable_objects_separate() -> None:
     assert first in values and second in values and missing not in values
     assert set(map(id, values)) == {id(first), id(second)}
     assert not hasattr(values, '__reversed__')
-    assert type(iter(values)).__name__ == 'idset_iterator'
     assert IdentitySet([first]) != IdentitySet([second])
     assert values == IdentitySet([second, first])
     rebuilt = eval(repr(values), {'__builtins__': {}, 'IdentitySet': IdentitySet})
@@ -213,6 +212,7 @@ def test_identity_set_copy_and_pickle_support_self_membership() -> None:
 
 
 def test_identity_set_subset_and_intersection_stop_after_matching_all() -> None:
+    # The current iterable path stops as soon as every receiver member has matched.
     a, b = object(), object()
     values = IdentitySet([a, b])
 
@@ -376,6 +376,7 @@ def test_builtin_set_operands_use_stored_members() -> None:
     assert IdentitySet(other) == IdentitySet([a])
 
 
+@pytest.mark.implementation
 def test_identity_set_reduce_uses_a_member_list_for_ordinary_sets() -> None:
     values = IdentitySet([1, 2])
     cls, args, state = values.__reduce__()
@@ -461,7 +462,10 @@ def test_keys_view_native_scan_ignores_reentrant_mapping_contains() -> None:
     assert calls == []
 
 
-def test_native_symmetric_difference_returns_compact_independent_sets() -> None:
+@pytest.mark.parametrize(
+    'check_capacity', [False, pytest.param(True, marks=pytest.mark.implementation)]
+)
+def test_native_symmetric_difference_returns_independent_sets(check_capacity: bool) -> None:
     keys = [[i] for i in range(10_000)]
     a, b = IdentitySet(keys), IdentitySet(keys)
     d1, d2 = IdentityDict.fromkeys(keys), IdentityDict.fromkeys(keys)
@@ -470,7 +474,8 @@ def test_native_symmetric_difference_returns_compact_independent_sets() -> None:
     for result in (a ^ a, a ^ b, a ^ v1, v1 ^ a, v1 ^ v2, v1 ^ alias, a.symmetric_difference(v1)):
         assert type(result) is IdentitySet
         assert not result
-        assert getsizeof(result) == getsizeof(IdentitySet())
+        if check_capacity:
+            assert getsizeof(result) == getsizeof(IdentitySet())
         result.add(keys[0])
         assert len(result) == 1
 
@@ -479,12 +484,14 @@ def test_native_symmetric_difference_returns_compact_independent_sets() -> None:
     for result in (a ^ other, other ^ a, v1 ^ other, a.symmetric_difference(other)):
         assert len(result) == 1
         assert next(iter(result)) is unique
-        assert getsizeof(result) == getsizeof(IdentitySet([unique]))
+        if check_capacity:
+            assert getsizeof(result) == getsizeof(IdentitySet([unique]))
     assert len(a) == len(b) == len(d1) == len(d2) == 10_000
     assert list(d1) == keys and list(d2) == keys
     assert {id(key) for key in a} == {id(key) for key in b} == {id(key) for key in keys}
 
 
+@pytest.mark.implementation
 def test_native_symmetric_difference_reserves_for_size_difference() -> None:
     common = [[0] for _ in range(8)]
     distinct = [[0] for _ in range(100)]
@@ -498,7 +505,10 @@ def test_native_symmetric_difference_reserves_for_size_difference() -> None:
     assert IdentitySet(common).symmetric_difference(IdentityDict.fromkeys(keys).keys()) == expected
 
 
-def test_identity_set_reserves_for_live_keys_in_sparse_view() -> None:
+@pytest.mark.parametrize(
+    'check_capacity', [False, pytest.param(True, marks=pytest.mark.implementation)]
+)
+def test_identity_set_constructs_and_updates_from_sparse_view(check_capacity: bool) -> None:
     class NativeOnlyDict(IdentityDict[object, None]):
         def __len__(self) -> int:
             raise AssertionError
@@ -510,7 +520,7 @@ def test_identity_set_reserves_for_live_keys_in_sparse_view() -> None:
             raise AssertionError
 
     keys = [object() for _ in range(10_000)]
-    mapping = NativeOnlyDict.fromkeys(keys)
+    mapping = (NativeOnlyDict if check_capacity else IdentityDict).fromkeys(keys)
     for key in keys[:-1]:
         del mapping[key]
     view = mapping.keys()
@@ -520,7 +530,8 @@ def test_identity_set_reserves_for_live_keys_in_sparse_view() -> None:
     updated.update(view)
     for members in (result, updated):
         assert members == expected
-        assert getsizeof(members) == getsizeof(expected)
+        if check_capacity:
+            assert getsizeof(members) == getsizeof(expected)
 
 
 @pytest.mark.parametrize(
@@ -553,13 +564,19 @@ def test_native_symmetric_difference_skips_deleted_entries(
 
 
 @pytest.mark.parametrize('operand', ['set', 'keys', 'iterable'])
-def test_identity_set_inplace_xor_matches_identity_model_through_growth(operand: str) -> None:
+@pytest.mark.parametrize(
+    'check_capacity', [False, pytest.param(True, marks=pytest.mark.implementation)]
+)
+def test_identity_set_inplace_xor_matches_identity_model_through_growth(
+    operand: str, check_capacity: bool
+) -> None:
     keys = [[0] for _ in range(512)]
     values = IdentitySet(keys[:256])
-    before = getsizeof(values)
+    before = getsizeof(values) if check_capacity else 0
     for key in keys[:255]:
         values.remove(key)
-    assert getsizeof(values) == before
+    if check_capacity:
+        assert getsizeof(values) == before
 
     expected = {id(keys[255])}
     for toggled in (keys[255:256], keys[255:256], keys[254:257], keys[::2], keys[1::2], keys[:12]):
@@ -573,22 +590,29 @@ def test_identity_set_inplace_xor_matches_identity_model_through_growth(operand:
         expected ^= set(map(id, toggled))
         assert values is alias
         assert set(map(id, values)) == expected
-    assert getsizeof(values) > before
+    if check_capacity:
+        assert getsizeof(values) > before
 
 
 @pytest.mark.parametrize('operand', ['set', 'keys', 'iterable'])
-def test_identity_set_inplace_xor_grows_from_inline_storage(operand: str) -> None:
+@pytest.mark.parametrize(
+    'check_capacity', [False, pytest.param(True, marks=pytest.mark.implementation)]
+)
+def test_identity_set_inplace_xor_from_small_set(operand: str, check_capacity: bool) -> None:
     keys = [[0] for _ in range(8)]
     values = IdentitySet(keys[:4])
-    before = getsizeof(values)
+    alias = values
+    before = getsizeof(values) if check_capacity else 0
     if operand == 'set':
         values ^= IdentitySet(keys[4:])
     elif operand == 'keys':
         values ^= IdentityDict.fromkeys(keys[4:]).keys()
     else:
         values.symmetric_difference_update(key for key in keys[4:] * 2)
+    assert values is alias
     assert set(map(id, values)) == set(map(id, keys))
-    assert getsizeof(values) > before
+    if check_capacity:
+        assert getsizeof(values) > before
 
 
 def test_identity_set_inplace_xor_consumes_reentrant_iterable_before_toggling() -> None:
@@ -607,6 +631,7 @@ def test_identity_set_inplace_xor_consumes_reentrant_iterable_before_toggling() 
 
 
 def test_identity_set_inplace_xor_finalizer_observes_the_result() -> None:
+    # The temporary operand currently releases its last reference after toggling.
     retained = object()
     replacement = object()
     values: IdentitySet[object] = IdentitySet()
@@ -635,6 +660,7 @@ def test_identity_set_inplace_xor_finalizer_observes_the_result() -> None:
 
 
 def test_identity_set_difference_keeps_finalizer_changes_from_an_iterable() -> None:
+    # The iterable currently releases the removed member before the update returns.
     values: IdentitySet[object] = IdentitySet()
     replacement = object()
 

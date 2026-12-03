@@ -1,5 +1,7 @@
 # Native safety and validation
 
+This document describes maintenance constraints for the current native implementation. The public guarantees are described in [Public API and complexity](api.md).
+
 The extensions target a main interpreter running CPython 3.15 with the GIL. The identity containers own their layouts and do not share storage with `dict` or `set`. `OrderedDict` uses CPython's dictionary layout and exported known-hash dictionary functions. The private `ordered.h` adapter uses the internal dict header for the CPython minor version supported by the branch. These interfaces fall outside the stable ABI, so the package metadata limits the source build to the same minor version as its wheels. Follow CPython's branch model when maintaining support for multiple minor versions.
 
 `OrderedDict` guards mutations against callbacks from key hashing and equality. Its node array mirrors the backing dict's entry indices. A change of keys table makes the array stale, and node lookup rebuilds it using stored hashes and canonical key identity without invoking Python. The linked list remains usable if allocating a replacement array fails. Lookup rechecks the order version and keys table after equality callbacks. Iterators own the mapping and check its order version before dereferencing a saved node. Item and value iteration hold a separate mapping reference across the dictionary call. Pickling an iterator takes a GC-tracked snapshot of its state. Links are detached before GC clearing releases keys and values. Calling `dict` mutators directly on a subclass instance bypasses these invariants and is outside the API contract.
@@ -28,5 +30,11 @@ Returned symmetric differences between native identity operands allocate the res
 - Give distinct algorithms distinct entry points. Use flags for paths that share the same control flow. Keep argument parsing and slot acceptance rules near the Python adapters.
 - Document storage preconditions, ownership, failure returns, and callbacks where they affect callers. Keep the owner and its storage alive while borrowing table entries. Complete allocations that may run GC before taking borrowed pointers and publish replacement storage before releasing references that may run finalizers.
 - Match the C API signatures and return conventions at method and slot boundaries. Keep formatting edits local in files adapted from CPython.
+
+### Test contracts
+
+Tests marked `implementation` cover current fast paths, storage choices, or the safety requirements of those paths. They run by default, including in CI and native validation builds.
+
+When changing a strategy, update the tests for the affected path and continue to verify the applicable performance and safety properties. Public behavior tests still apply. Review any proposed change to documented or intentionally supported observable behavior on its own merits.
 
 On Linux, pass a CPython source archive for the version in `.python-version` and a build directory to `bash tools/check-native.sh`. The script builds a debug interpreter and runs the suite against both ordinary and ASan/UBSan-instrumented extension builds. The sanitizer run uses the system allocator and checks memory accesses and undefined behavior. Leak detection is disabled for that run.

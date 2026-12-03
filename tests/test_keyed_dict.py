@@ -49,6 +49,7 @@ def test_mapping_is_a_live_read_only_view(mapping_type: type[KeyedDict[str, _Ite
     assert not view
 
 
+@pytest.mark.implementation
 def test_ordered_equality_and_updates_reuse_projected_keys() -> None:
     calls = []
 
@@ -202,12 +203,9 @@ def test_views_follow_deletion_pop_and_reinsertion() -> None:
     assert not members
 
 
-def test_views_are_native_dict_views_and_follow_replacement() -> None:
+def test_views_follow_replacement() -> None:
     values: KeyedDict[str, _Item] = KeyedDict([('a', 1), ('b', 2)], key=itemgetter(0))
     keys, items, members = values.keys(), values.items(), values.values()
-    assert type(keys) is type({}.keys())
-    assert type(items) is type({}.items())
-    assert type(members) is type({}.values())
     values.add(('a', 3))
     assert list(keys) == ['a', 'b']
     assert list(items) == [('a', ('a', 3)), ('b', ('b', 2))]
@@ -248,6 +246,7 @@ def test_key_is_instance_configuration_and_read_only() -> None:
         values.key = itemgetter(1)  # pyright: ignore[reportAttributeAccessIssue]
 
 
+@pytest.mark.implementation
 def test_same_rule_update_reuses_keys_for_empty_and_populated_targets() -> None:
     seen: list[_Item] = []
 

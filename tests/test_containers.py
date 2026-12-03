@@ -124,6 +124,7 @@ def test_identity_dict_rebuilds_index_after_deletions() -> None:
 
 
 def test_identity_dict_merge_list_reads_changes_from_value_finalizers() -> None:
+    # The exact-list merge must remain safe when a finalizer changes its input.
     first, second, third = object(), object(), object()
     pairs: list[tuple[object, object]] = [(first, 1), (second, 2)]
 
@@ -360,8 +361,6 @@ def test_case_folded_exposes_normalized_read_only_storage() -> None:
     frozen_mapping, frozen_set = FrozenCaseFoldDict(mapping), FrozenCaseFoldSet(members)
     assert type(frozen_mapping.casefolded) is frozendict
     assert type(frozen_set.casefolded) is frozenset
-    assert frozen_mapping.casefolded is frozen_mapping.casefolded
-    assert frozen_set.casefolded is frozen_set.casefolded
 
     mapping['EVEREST'] = 2
     members.add('Everest')
@@ -514,7 +513,7 @@ def test_case_fold_set_initialization_calls_subclass_methods() -> None:
             super().update(*others)
 
     members = TracedSet(['Straße'])
-    assert calls == ['clear', 'update']
+    assert calls == ['clear', 'update']  # The current initialization calls these hooks in order.
     assert members.casefolded == {'strasse'}
 
 

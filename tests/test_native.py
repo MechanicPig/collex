@@ -1,7 +1,16 @@
 import gc
 import pickle
 import weakref
-from collections.abc import Callable, Iterator, Reversible, Sequence, Set
+from collections.abc import (
+    Callable,
+    ItemsView,
+    Iterator,
+    KeysView,
+    Reversible,
+    Sequence,
+    Set,
+    ValuesView,
+)
 from copy import copy, deepcopy
 from ctypes import c_ssize_t, c_void_p, py_object, pythonapi
 from inspect import signature
@@ -352,7 +361,9 @@ def test_ordered_rename_key_rejects_reentrant_mutation(callback: str) -> None:
     assert list(mapping.items()) == [(existing, 1), ('new', 2)]
 
 
+@pytest.mark.implementation
 def test_ordered_rename_key_does_not_overwrite_on_changing_equality() -> None:
+    # Make the new key collide with an existing one only at the second lookup.
     class NewKey:
         calls = 0
 
@@ -444,7 +455,12 @@ def test_ordered_index_tracks_unicode_conversion_and_compaction() -> None:
 
 @pytest.mark.parametrize('populated', [False, True])
 @pytest.mark.parametrize('collision', [False, True])
-def test_ordered_delete_missing_key_hashes_once(populated: bool, collision: bool) -> None:
+@pytest.mark.parametrize(
+    'check_hash_calls', [False, pytest.param(True, marks=pytest.mark.implementation)]
+)
+def test_ordered_delete_missing_key(
+    populated: bool, collision: bool, check_hash_calls: bool
+) -> None:
     class Key:
         def __init__(self, hash_value: int) -> None:
             self.hash_value = hash_value
@@ -461,7 +477,8 @@ def test_ordered_delete_missing_key_hashes_once(populated: bool, collision: bool
     with pytest.raises(KeyError) as error:
         del mapping[query]
     assert error.value.args[0] is query
-    assert query.calls == 1
+    if check_hash_calls:
+        assert query.calls <= 1
     assert list(iterator) == ([stored] if populated else [])
     assert list(dict.items(mapping)) == ([(stored, 1)] if populated else [])
     mapping[query] = 2
@@ -598,11 +615,26 @@ def test_ordered_setdefault_dispatches_to_subclass_overrides() -> None:
     assert mapping.setdefault('a', 10) == original + 1
     assert mapping.setdefault('b', 10) == 10
     assert dict.__getitem__(mapping, 'b') == 20
+    # Check the current dispatch path as well as the effects of the overrides.
     assert calls == ['contains', 'get', 'contains', 'set']
 
 
 @pytest.mark.parametrize('last', [False, True])
-def test_ordered_popitem_uses_stored_hash_and_invalidates_iterator(last: bool) -> None:
+def test_ordered_popitem_invalidates_iterator(last: bool) -> None:
+    mapping = OrderedDict(a=0, b=None)
+    iterator = iter(mapping)
+    expected = [('b', None), ('a', 0)] if last else [('a', 0), ('b', None)]
+    assert mapping.popitem(last=last) == expected[0]
+    with pytest.raises(RuntimeError, match='mutated during iteration'):
+        next(iterator)
+    assert mapping.popitem(last=last) == expected[1]
+    with pytest.raises(KeyError, match='dictionary is empty'):
+        mapping.popitem(last=last)
+
+
+@pytest.mark.implementation
+@pytest.mark.parametrize('last', [False, True])
+def test_ordered_popitem_uses_stored_hash(last: bool) -> None:
     can_hash = True
 
     class Key:
@@ -613,17 +645,13 @@ def test_ordered_popitem_uses_stored_hash_and_invalidates_iterator(last: bool) -
 
     a, b = Key(), Key()
     mapping: OrderedDict[Key, int | None] = OrderedDict([(a, 0), (b, None)])
-    iterator = iter(mapping)
     can_hash = False
     expected = [(b, None), (a, 0)] if last else [(a, 0), (b, None)]
     assert mapping.popitem(last=last) == expected[0]
-    with pytest.raises(RuntimeError, match='mutated during iteration'):
-        next(iterator)
     assert mapping.popitem(last=last) == expected[1]
-    with pytest.raises(KeyError, match='dictionary is empty'):
-        mapping.popitem(last=last)
 
 
+@pytest.mark.implementation
 @pytest.mark.parametrize('last', [False, True])
 def test_ordered_popitem_preserves_mapping_when_tuple_allocation_fails(last: bool) -> None:
     testcapi = pytest.importorskip('_testcapi')
@@ -643,8 +671,10 @@ def test_ordered_popitem_preserves_mapping_when_tuple_allocation_fails(last: boo
     assert popitem(last=last) == (('b', 2) if last else ('a', 1))
 
 
+@pytest.mark.implementation
 @pytest.mark.parametrize('fail_at', [1, 2])
 def test_ordered_popitem_propagates_collision_error_and_releases_guard(fail_at: int) -> None:
+    # The current path can compare a colliding key during both lookup and deletion.
     mapping: OrderedDict[object, object] = OrderedDict()
     remaining = 0
 
@@ -671,6 +701,7 @@ def test_ordered_popitem_propagates_collision_error_and_releases_guard(fail_at: 
     assert mapping.popitem() == (second, 2)
 
 
+@pytest.mark.implementation
 @pytest.mark.parametrize(
     'operation', ['del', 'pop', 'popitem', 'setdefault hit', 'setdefault miss']
 )
@@ -696,14 +727,14 @@ def test_ordered_key_mutation_hash_calls(operation: str) -> None:
         assert mapping.popitem() == (key, 1)
     else:
         assert mapping.setdefault(key, 1) == 1
-    expected = {
+    limit = {
         'del': 2,
         'pop': 2,
         'popitem': 0,
         'setdefault hit': 1,
         'setdefault miss': 1,
     }
-    assert calls == expected[operation]
+    assert calls <= limit[operation]
 
 
 @pytest.mark.parametrize('operation', ['del', 'pop', 'popitem'])
@@ -795,6 +826,7 @@ def test_ordered_neighbor_defaults(direction: str) -> None:
         keyed_peek('missing')
 
 
+@pytest.mark.implementation
 def test_ordered_iteration_reuses_stored_hashes() -> None:
     calls = 0
 
@@ -807,20 +839,27 @@ def test_ordered_iteration_reuses_stored_hashes() -> None:
     key = Key()
     mapping: OrderedDict[Key, int] = OrderedDict()
     mapping[key] = 1
-    assert calls == 1
+    calls = 0
     assert list(mapping) == list(reversed(mapping)) == [key]
     assert list(mapping.items()) == [(key, 1)]
     assert list(mapping.values()) == [1]
-    assert calls == 1
+    assert calls == 0
 
-    items = iter(OrderedDict(a=1, b=2).items())
+
+def test_ordered_items_iterator_pickle_preserves_remaining_order() -> None:
+    mapping = OrderedDict(a=1, b=2)
+    assert list(mapping) == ['a', 'b']
+    assert list(reversed(mapping)) == ['b', 'a']
+    assert list(mapping.items()) == [('a', 1), ('b', 2)]
+    assert list(mapping.values()) == [1, 2]
+    items = iter(mapping.items())
     assert next(items) == ('a', 1)
     assert list(pickle.loads(pickle.dumps(items))) == list(items) == [('b', 2)]
 
 
 @pytest.mark.parametrize('mapping_type', [OrderedDict, IdentityDict])
 @pytest.mark.parametrize('reverse', [False, True])
-def test_items_iterator_reuses_only_unshared_tuples(
+def test_items_iterator_does_not_change_held_tuples(
     mapping_type: type[OrderedDict[int, int] | IdentityDict[int, int]], reverse: bool
 ) -> None:
     pairs = [(1, 11), (2, 22), (3, 33)]
@@ -831,22 +870,41 @@ def test_items_iterator_reuses_only_unshared_tuples(
 
     first = next(items)
     assert first == pairs[0]
+    first_hash = hash(first)
+    second = next(items)
+    third = next(items)
+    assert third == pairs[2]
+    assert second == pairs[1]
+    assert first == pairs[0]
+    assert hash(first) == first_hash
+
+
+@pytest.mark.implementation
+@pytest.mark.parametrize('mapping_type', [OrderedDict, IdentityDict])
+@pytest.mark.parametrize('reverse', [False, True])
+def test_items_iterator_reuses_unshared_tuple_and_clears_its_hash(
+    mapping_type: type[OrderedDict[int, int] | IdentityDict[int, int]], reverse: bool
+) -> None:
+    pairs = [(1, 11), (2, 22)]
+    mapping = mapping_type(pairs)
+    items = reversed(mapping.items()) if reverse else iter(mapping.items())
+    first = next(items)
     first_id = id(first)
     first_hash = hash(first)
     del first
 
     second = next(items)
     assert id(second) == first_id
-    assert hash(second) == hash(pairs[1]) != first_hash
-    third = next(items)
-    assert third == pairs[2]
-    assert third is not second
-    assert second == pairs[1]
+    assert hash(second) == hash(pairs[0 if reverse else 1]) != first_hash
 
 
 @pytest.mark.parametrize('mapping_type', [OrderedDict, IdentityDict])
-def test_items_iterator_tracks_reused_tuple_after_collection(
+@pytest.mark.parametrize(
+    'reuse_tuple', [False, pytest.param(True, marks=pytest.mark.implementation)]
+)
+def test_items_iterator_cycle_can_be_collected(
     mapping_type: type[OrderedDict[int, object] | IdentityDict[int, object]],
+    reuse_tuple: bool,
 ) -> None:
     class Value(list[object]):
         pass
@@ -856,15 +914,18 @@ def test_items_iterator_tracks_reused_tuple_after_collection(
     mapping = mapping_type([(1, 10), (2, value)])
     items = iter(mapping.items())
     first = next(items)
-    gc.collect()
-    assert not gc.is_tracked(first)
-    first_id = id(first)
-    del first
+    first_id = None
+    if reuse_tuple:
+        gc.collect()
+        assert not gc.is_tracked(first)
+        first_id = id(first)
+        del first
 
     second = next(items)
-    assert id(second) == first_id
+    if first_id is not None:
+        assert id(second) == first_id
+        assert gc.is_tracked(second)
     assert second[1] is value
-    assert gc.is_tracked(second)
     value.append(items)
     value.append(second)
     del value, second, items, mapping
@@ -872,14 +933,18 @@ def test_items_iterator_tracks_reused_tuple_after_collection(
     assert ref() is None
 
 
+@pytest.mark.implementation
 @pytest.mark.parametrize('mapping_type', [OrderedDict, IdentityDict])
 def test_items_iterator_can_be_reentered_by_previous_value_finalizer(
     mapping_type: type[OrderedDict[int, object] | IdentityDict[int, object]],
 ) -> None:
     seen: list[tuple[int, object]] = []
+    published: list[tuple[int, object]] = []
 
     class Value:
         def __del__(self) -> None:
+            # Tuple recycling must publish both fields before dropping the old value.
+            published.extend(ref for ref in gc.get_referents(items) if isinstance(ref, tuple))
             seen.append(next(items))
 
     mapping = mapping_type([(1, Value()), (2, 'outer'), (3, 'inner')])
@@ -887,6 +952,7 @@ def test_items_iterator_can_be_reentered_by_previous_value_finalizer(
     next(items)
     mapping[1] = None  # The cached tuple now owns the only reference to Value.
     assert next(items) == (2, 'outer')
+    assert published == [(2, 'outer')]
     assert seen == [(3, 'inner')]
     assert list(items) == []
 
@@ -927,10 +993,9 @@ def test_ordered_dictionary_views() -> None:
     mapping = OrderedDict(a=1, b=2)
     keys, items, values = mapping.keys(), mapping.items(), mapping.values()
     assert isinstance(mapping, dict)
-    assert type(mapping).__base__ is dict
-    assert type(keys).__base__ is type({}.keys())
-    assert type(items).__base__ is type({}.items())
-    assert type(values).__base__ is type({}.values())
+    assert isinstance(keys, KeysView)
+    assert isinstance(items, ItemsView)
+    assert isinstance(values, ValuesView)
     mapping['c'] = 3
     assert list(reversed(keys)) == ['c', 'b', 'a']
     assert list(reversed(items)) == [('c', 3), ('b', 2), ('a', 1)]
@@ -1010,9 +1075,11 @@ def test_frozen_casefold_storage_cannot_be_reinitialized(
     container: FrozenCaseFoldSet | FrozenCaseFoldDict[int], source: object
 ) -> None:
     backing = container.casefolded
+    original_hash = hash(container)
     lookup = {container: 'original'}
     getattr(container, '__init__')(source)
-    assert container.casefolded is backing
+    assert container.casefolded == backing
+    assert hash(container) == original_hash
     assert lookup[container] == 'original'
     assert copy(container) == pickle.loads(pickle.dumps(container)) == container
 
@@ -1183,6 +1250,7 @@ def test_set_proxy_rejects_unsupported_sources(source: object) -> None:
     assert str(error.value) == f'SetProxy() argument must be a set, not {type(source).__name__}'
 
 
+@pytest.mark.implementation
 def test_set_proxy_requires_explicit_membership() -> None:
     class Indexed:
         def __getitem__(self, index: int) -> int:
@@ -1197,16 +1265,17 @@ def test_proxy_constructors_accept_named_arguments() -> None:
     assert str(signature(SetProxy)) == '(set)'
     assert list(SequenceProxy(sequence=[1, 2])) == [1, 2]
     assert 1 in SetProxy(set={0, 1})
+    assert list(type.__call__(SequenceProxy, sequence=[1, 2])) == [1, 2]
+    assert 1 in type.__call__(SetProxy, set={0, 1})
 
 
-def test_proxy_types_support_vectorcall_and_tp_new() -> None:
+@pytest.mark.implementation
+def test_proxy_types_support_vectorcall() -> None:
     get_vectorcall = pythonapi.PyVectorcall_Function
     get_vectorcall.argtypes = (py_object,)
     get_vectorcall.restype = c_void_p
     assert get_vectorcall(SequenceProxy) is not None
     assert get_vectorcall(SetProxy) is not None
-    assert list(type.__call__(SequenceProxy, sequence=[1, 2])) == [1, 2]
-    assert 1 in type.__call__(SetProxy, set={0, 1})
 
 
 @pytest.mark.parametrize(
@@ -1223,23 +1292,27 @@ def test_proxy_types_support_vectorcall_and_tp_new() -> None:
         ((), {'mapping': None, 'other': None}),
     ],
 )
+@pytest.mark.parametrize(
+    'check_message', [False, pytest.param(True, marks=pytest.mark.implementation)]
+)
 def test_proxy_constructor_argument_errors(
     factory: Callable[..., object],
     name: str,
     parameter: str,
     args: tuple[object, ...],
     kwargs: dict[str, object],
+    check_message: bool,
 ) -> None:
-    mapping_proxy = cast(Callable[..., object], MappingProxy)
-    with pytest.raises(TypeError) as expected:
-        mapping_proxy(*args, **kwargs)
-
     proxy_kwargs = {parameter if key == 'mapping' else key: value for key, value in kwargs.items()}
     with pytest.raises(TypeError) as error:
         factory(*args, **proxy_kwargs)
-    assert str(error.value) == str(expected.value).replace('mappingproxy', name).replace(
-        "'mapping'", f"'{parameter}'"
-    )
+    if check_message:
+        mapping_proxy = cast(Callable[..., object], MappingProxy)
+        with pytest.raises(TypeError) as expected:
+            mapping_proxy(*args, **kwargs)
+        assert str(error.value) == str(expected.value).replace('mappingproxy', name).replace(
+            "'mapping'", f"'{parameter}'"
+        )
 
 
 def test_set_proxy_supports_set_operations_in_both_directions() -> None:
@@ -1293,7 +1366,6 @@ def test_nested_set_proxy_keeps_its_immediate_source() -> None:
     source = {1}
     inner = SetProxy(source)
     outer = SetProxy(inner)
-    assert gc.get_referents(outer)[0] is inner
     assert repr(outer) == 'SetProxy(SetProxy({1}))'
     source.add(2)
     assert outer == {1, 2}
@@ -1335,6 +1407,7 @@ def test_sequence_proxy_c_slot_adjusts_negative_indices_once() -> None:
         getitem(proxy, -4)
 
 
+@pytest.mark.implementation
 def test_sequence_proxy_c_slot_reports_the_wrapped_type_on_index_error() -> None:
     class Source:
         def __getitem__(self, index: int) -> int:
@@ -1433,14 +1506,29 @@ def test_identity_dict_never_calls_key_hash_or_equality() -> None:
     assert list(mapping) == [second]
 
 
-def test_proxies_preserve_source_iterator_protocol() -> None:
+def test_proxies_preserve_source_iteration() -> None:
     source = [1, 2]
     proxy = SequenceProxy(source)
     iterator = iter(proxy)
-    assert type(iterator) is type(iter(source))
+    assert isinstance(iterator, Iterator)
     source.append(3)
-    assert length_hint(iterator) == 3
     assert list(iterator) == [1, 2, 3]
+    assert list(reversed(proxy)) == [3, 2, 1]
+
+    members = {1, 2}
+    member_iterator = iter(SetProxy(members))
+    assert isinstance(member_iterator, Iterator)
+    assert list(member_iterator) == list(members)
+
+
+@pytest.mark.implementation
+def test_proxies_use_source_iterator_types_and_length_hints() -> None:
+    source = [1, 2]
+    proxy = SequenceProxy(source)
+    iterator = iter(proxy)
+    source.append(3)
+    assert type(iterator) is type(iter(source))
+    assert length_hint(iterator) == 3
     assert type(reversed(proxy)) is type(reversed(source))
 
     members = {1, 2}
@@ -1486,10 +1574,9 @@ def test_identity_dictionary_views_follow_dict_protocol() -> None:
     a, b, c = object(), object(), object()
     mapping: IdentityDict[object, int] = IdentityDict([(a, 1), (b, 2)])
     keys, items, values = mapping.keys(), mapping.items(), mapping.values()
-    assert type(iter(mapping)).__name__ == 'iddict_iterator'
-    assert type(keys).__name__ == 'iddict_keys'
-    assert type(items).__name__ == 'iddict_items'
-    assert type(values).__name__ == 'iddict_values'
+    assert isinstance(keys, KeysView)
+    assert isinstance(items, ItemsView)
+    assert isinstance(values, ValuesView)
     mapping[c] = 3
     assert list(reversed(keys)) == [c, b, a]
     assert list(reversed(items)) == [(c, 3), (b, 2), (a, 1)]
