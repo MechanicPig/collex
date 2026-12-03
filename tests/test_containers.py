@@ -698,7 +698,7 @@ def test_case_fold_key_view_results_keep_folded_membership(
 ) -> None:
     keys = factory({'Straße': 1, 'EVEREST': 2}).keys()
     assert keys == CaseFoldSet(['STRASSE', 'Everest'])
-    assert keys != {'strasse', 'everest'}
+    assert keys == {'strasse', 'everest'}
     assert not keys.isdisjoint(['STRASSE'])
     assert not (keys & {1})
     assert keys - {1} == keys
@@ -750,16 +750,41 @@ def test_frozen_case_fold_set_and_frozenset_share_equality_and_hash() -> None:
     assert keys[folded] == 'value'
 
 
-def test_case_fold_views_compare_with_corresponding_case_fold_views() -> None:
+@pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
+def test_case_fold_keys_compare_with_native_sets_and_keys_views(
+    factory: Callable[[dict[str, int]], CaseFoldDict[int] | FrozenCaseFoldDict[int]],
+) -> None:
+    keys = factory({'STRASSE': 1}).keys()
+    larger = FrozenCaseFoldDict(Strasse=1, Everest=2).keys()
+    assert keys < larger and larger > keys
+    for native in (
+        {'strasse'},
+        frozenset({'strasse'}),
+        {'strasse': 1}.keys(),
+        frozendict.fromkeys(('strasse',), 1).keys(),
+    ):
+        assert keys == native and native == keys
+        assert keys <= native and native >= keys
+        assert keys >= native and native <= keys
+    assert keys < {'strasse': 1, 'everest': 2}.keys()
+    assert {'strasse': 1, 'everest': 2}.keys() > keys
+    assert keys != {'STRASSE': 1}.keys() and {'STRASSE': 1}.keys() != keys
+    assert keys != {'STRASSE'}
+    assert CaseFoldSet(['Straße']) == {'strasse': 1}.keys()
+    assert {'strasse': 1}.keys() <= FrozenCaseFoldSet(['Straße', 'Everest'])
+
+    custom = UserDict(STRASSE=1).keys()
+    assert keys.__eq__(custom) is NotImplemented
+    assert keys == custom and custom == keys
+
+
+def test_case_fold_items_compare_with_corresponding_case_fold_views() -> None:
     mapping = CaseFoldDict(STRASSE=1)
     larger = FrozenCaseFoldDict(Strasse=1, Everest=2)
-    for view, other, native in (
-        (mapping.keys(), larger.keys(), mapping.casefolded.keys()),
-        (mapping.items(), larger.items(), mapping.casefolded.items()),
-    ):
-        assert view < other and other > view
-        assert view != native and native != view
-        with pytest.raises(TypeError):
-            operator.le(view, native)
-        with pytest.raises(TypeError):
-            operator.ge(native, view)
+    items, other, native = mapping.items(), larger.items(), mapping.casefolded.items()
+    assert items < other and other > items
+    assert items != native and native != items
+    with pytest.raises(TypeError):
+        operator.le(items, native)
+    with pytest.raises(TypeError):
+        operator.ge(native, items)

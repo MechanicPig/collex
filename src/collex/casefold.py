@@ -24,6 +24,7 @@ else:
     from collections.abc import Mapping as SupportsKeysAndGetItem
 
 _MISSING = sentinel('_MISSING')
+_DICT_KEYS_TYPE = type({}.keys())
 
 type _Item[VT] = tuple[str, VT]
 type _UpdateSource[VT] = SupportsKeysAndGetItem[str, VT] | Iterable[_Item[VT]]
@@ -113,6 +114,8 @@ class _CaseFoldSetOperations[S: _SetStorage](AbstractSet[str]):
     def _comparison_operand(self, other: object, /) -> AbstractSet[object] | None:
         if isinstance(other, _CaseFoldSetOperations):
             return other._data
+        if isinstance(other, (set, frozenset, _DICT_KEYS_TYPE)):
+            return other
         return None
 
     def __eq__(self, other: object, /) -> bool:
@@ -152,11 +155,6 @@ class _CaseFoldSetOperations[S: _SetStorage](AbstractSet[str]):
 
 
 class _CaseFoldSet[S: set[str] | frozenset[str]](_CaseFoldSetOperations[S]):
-    def _comparison_operand(self, other: object, /) -> AbstractSet[object] | None:
-        if isinstance(other, (set, frozenset)):
-            return other
-        return super()._comparison_operand(other)
-
     @classmethod
     @abstractmethod
     def _from_storage(cls, storage: AbstractSet[str]) -> Self: ...

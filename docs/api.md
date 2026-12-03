@@ -36,7 +36,9 @@ For two native identity operands `A` and `B`, intersection and `isdisjoint()` ta
 
 Keeping native keys and members intact avoids collapsing distinct inputs during comparison. A frozen CaseFold container and a native frozen container with matching stored data have the same hash.
 
-For other operands, comparison returns `NotImplemented` so a custom mapping or set can apply its own comparison rules. For example, an ABC set using the default comparison can match an uppercase member through a CaseFold set's membership test. Use `.casefolded` to pass the normalized storage to standard mapping or set comparisons. CaseFold keys views compare with each other and with CaseFold sets. CaseFold items views compare with each other.
+CaseFold keys views and CaseFold sets share comparison rules. They also compare directly with native keys views from `dict` and `frozendict`, using the keys as stored. CaseFold items views compare with each other.
+
+For other operands, comparison returns `NotImplemented` so a custom mapping or set can apply its own comparison rules. For example, an ABC set using the default comparison can match an uppercase member through a CaseFold set's membership test. Use `.casefolded` to pass the normalized storage to standard mapping or set comparisons.
 
 Mutable containers return a live proxy from `.casefolded`. The frozen mapping and set return a `frozendict` and `frozenset`, respectively. Frozen maps take shallow snapshots and are hashable when their values are hashable. A lookup performs normalization followed by a hash-table probe. Set algebra operators normalize ordinary operands and use the normalized members of CaseFold operands.
 
