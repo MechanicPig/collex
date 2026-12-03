@@ -2076,28 +2076,6 @@ static struct PyModuleDef ordered_module = {
 PyMODINIT_FUNC
 PyInit__ordered(void)
 {
-    if (PyDictKeys_Type.tp_basicsize != (Py_ssize_t)sizeof(_PyDictViewObject) ||
-        PyDictItems_Type.tp_basicsize != (Py_ssize_t)sizeof(_PyDictViewObject) ||
-        PyDictValues_Type.tp_basicsize != (Py_ssize_t)sizeof(_PyDictViewObject)) {
-        PyErr_SetString(PyExc_ImportError, "unsupported CPython dictionary view layout");
-        return NULL;
-    }
-    PyObject *probe = PyDict_New();
-    if (probe == NULL) {
-        return NULL;
-    }
-    PyObject *keys = PyObject_CallMethod(probe, "keys", NULL);
-    if (keys == NULL) {
-        Py_DECREF(probe);
-        return NULL;
-    }
-    int layout_matches = (PyObject *)((_PyDictViewObject *)keys)->dv_dict == probe;
-    Py_DECREF(keys);
-    Py_DECREF(probe);
-    if (!layout_matches) {
-        PyErr_SetString(PyExc_ImportError, "unsupported CPython dictionary view owner layout");
-        return NULL;
-    }
     OrderedDictType.tp_base = &PyDict_Type;
     OrderedKeysType.tp_base = &PyDictKeys_Type;
     OrderedItemsType.tp_base = &PyDictItems_Type;
