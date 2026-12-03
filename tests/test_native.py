@@ -1,7 +1,7 @@
 import gc
 import pickle
 import weakref
-from collections.abc import Iterator, Reversible, Sequence, Set
+from collections.abc import Callable, Iterator, Reversible, Sequence, Set
 from copy import copy, deepcopy
 from ctypes import c_ssize_t, py_object, pythonapi
 from operator import iadd, iand, imul, ior, isub, ixor, length_hint
@@ -1043,9 +1043,13 @@ def test_sequence_proxy_forwards_concatenation_and_repetition() -> None:
     assert proxy + SequenceProxy(SequenceProxy([2])) == [1, 2]
     assert proxy * 1 == [1]
     assert proxy * Count() == Count() * proxy == [1, 1]
-    with pytest.raises(TypeError, match=r"use '\+' instead"):
+    with pytest.raises(
+        TypeError, match=r"^'\+=' is not supported by SequenceProxy; use '\+' instead$"
+    ):
         iadd(proxy, [2])
-    with pytest.raises(TypeError, match=r"use '\*' instead"):
+    with pytest.raises(
+        TypeError, match=r"^'\*=' is not supported by SequenceProxy; use '\*' instead$"
+    ):
         imul(proxy, 2)
     assert source == [1]
 
@@ -1155,8 +1159,35 @@ def test_sequence_proxy_matches_sequence_patterns() -> None:
 
 @pytest.mark.parametrize('source', [{0: 1}, frozendict.fromkeys((0,), 1), type('D', (dict,), {})()])
 def test_sequence_proxy_rejects_native_dicts(source: object) -> None:
-    with pytest.raises(TypeError, match='requires a sequence'):
+    with pytest.raises(TypeError) as error:
         SequenceProxy(cast(Sequence[int], source))
+    assert str(error.value) == (
+        f'SequenceProxy() argument must be a sequence, not {type(source).__name__}'
+    )
+
+
+@pytest.mark.parametrize('source', [[], {}, 0])
+def test_set_proxy_rejects_non_sets(source: object) -> None:
+    with pytest.raises(TypeError) as error:
+        SetProxy(cast(Set[int], source))
+    assert str(error.value) == f'SetProxy() argument must be a set, not {type(source).__name__}'
+
+
+@pytest.mark.parametrize(
+    ('factory', 'name'), [(SequenceProxy, 'SequenceProxy'), (SetProxy, 'SetProxy')]
+)
+def test_proxy_constructor_argument_errors(factory: Callable[..., object], name: str) -> None:
+    with pytest.raises(TypeError) as missing:
+        factory()
+    assert str(missing.value) == f"{name}() missing required argument 'source' (pos 1)"
+
+    with pytest.raises(TypeError) as too_many:
+        factory(None, None)
+    assert str(too_many.value) == f'{name}() takes at most 1 argument (2 given)'
+
+    with pytest.raises(TypeError) as keyword:
+        factory(source=None)
+    assert str(keyword.value) == f'{name}() takes no keyword arguments'
 
 
 def test_set_proxy_supports_set_operations_in_both_directions() -> None:
@@ -1184,13 +1215,13 @@ def test_set_proxy_rejects_inplace_set_operations() -> None:
     source = {1, 2}
     proxy = SetProxy(source)
     other = {2, 3}
-    with pytest.raises(TypeError, match=r"use '\|' instead"):
+    with pytest.raises(TypeError, match=r"^'\|=' is not supported by SetProxy; use '\|' instead$"):
         ior(proxy, other)
-    with pytest.raises(TypeError, match="use '&' instead"):
+    with pytest.raises(TypeError, match="^'&=' is not supported by SetProxy; use '&' instead$"):
         iand(proxy, other)
-    with pytest.raises(TypeError, match="use '-' instead"):
+    with pytest.raises(TypeError, match="^'-=' is not supported by SetProxy; use '-' instead$"):
         isub(proxy, other)
-    with pytest.raises(TypeError, match=r"use '\^' instead"):
+    with pytest.raises(TypeError, match=r"^'\^=' is not supported by SetProxy; use '\^' instead$"):
         ixor(proxy, other)
     assert source == {1, 2}
 
@@ -1250,6 +1281,25 @@ def test_sequence_proxy_c_slot_adjusts_negative_indices_once() -> None:
     assert getitem(proxy, -3) == 1
     with pytest.raises(IndexError):
         getitem(proxy, -4)
+
+
+def test_sequence_proxy_c_slot_reports_the_wrapped_type_on_index_error() -> None:
+    class Source:
+        def __getitem__(self, index: int) -> int:
+            return (1,)[index]
+
+    source = Source()
+    proxy = SequenceProxy(cast(Sequence[int], source))
+    delattr(Source, '__getitem__')
+
+    getitem = pythonapi.PySequence_GetItem
+    getitem.argtypes = (py_object, c_ssize_t)
+    getitem.restype = py_object
+    with pytest.raises(TypeError) as direct:
+        getitem(source, 0)
+    with pytest.raises(TypeError) as forwarded:
+        getitem(proxy, 0)
+    assert str(forwarded.value) == str(direct.value)
 
 
 def test_proxy_ownership_is_visible_to_gc() -> None:

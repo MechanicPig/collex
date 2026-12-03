@@ -41,17 +41,20 @@ proxy_dealloc(PyObject *self)
 }
 
 static PyObject *
-proxy_parse_arg(PyTypeObject *type, PyObject *args, PyObject *kwargs)
+proxy_parse_arg(const char *name, PyObject *args, PyObject *kwargs)
 {
-    PyObject *source;
-    if (!PyArg_UnpackTuple(args, type->tp_name, 1, 1, &source)) {
-        return NULL;
+    if (kwargs != NULL && PyDict_GET_SIZE(kwargs) != 0) {
+        return PyErr_Format(PyExc_TypeError, "%s() takes no keyword arguments", name);
     }
-    if (kwargs != NULL && PyDict_Size(kwargs) != 0) {
-        PyErr_Format(PyExc_TypeError, "%s takes no keyword arguments", type->tp_name);
-        return NULL;
+    Py_ssize_t nargs = PyTuple_GET_SIZE(args);
+    if (nargs == 1) {
+        return PyTuple_GET_ITEM(args, 0);
     }
-    return source;
+    if (nargs == 0) {
+        return PyErr_Format(PyExc_TypeError, "%s() missing required argument 'source' (pos 1)",
+                            name);
+    }
+    return PyErr_Format(PyExc_TypeError, "%s() takes at most 1 argument (%zd given)", name, nargs);
 }
 
 static PyObject *
@@ -67,13 +70,13 @@ proxy_alloc(PyTypeObject *type, PyObject *source)
 static PyObject *
 sequenceproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
-    PyObject *source = proxy_parse_arg(type, args, kwargs);
+    PyObject *source = proxy_parse_arg("SequenceProxy", args, kwargs);
     if (source == NULL) {
         return NULL;
     }
     if (PyAnyDict_Check(source) || !PySequence_Check(source)) {
-        PyErr_SetString(PyExc_TypeError, "SequenceProxy requires a sequence");
-        return NULL;
+        return PyErr_Format(PyExc_TypeError, "SequenceProxy() argument must be a sequence, not %s",
+                            Py_TYPE(source)->tp_name);
     }
     return proxy_alloc(type, source);
 }
@@ -142,8 +145,7 @@ sequenceproxy_item(PyObject *self, Py_ssize_t index)
         /* The caller of this slot has already adjusted negative indices. */
         return sequence->sq_item(proxy->wrapped, index);
     }
-    PyErr_SetString(PyExc_TypeError, "SequenceProxy source no longer supports indexing");
-    return NULL;
+    return PySequence_GetItem(proxy->wrapped, index);
 }
 
 static PyObject *
@@ -214,23 +216,23 @@ sequenceproxy_mul(PyObject *left, PyObject *right)
 }
 
 static PyObject *
-sequenceproxy_iadd(PyObject *self, PyObject *Py_UNUSED(other))
+sequenceproxy_iadd(PyObject *Py_UNUSED(self), PyObject *Py_UNUSED(other))
 {
-    return PyErr_Format(PyExc_TypeError,
-        "'+=' is not supported by %s; use '+' instead", Py_TYPE(self)->tp_name);
+    PyErr_SetString(PyExc_TypeError, "'+=' is not supported by SequenceProxy; use '+' instead");
+    return NULL;
 }
 
 static PyObject *
-sequenceproxy_imul(PyObject *self, PyObject *Py_UNUSED(other))
+sequenceproxy_imul(PyObject *Py_UNUSED(self), PyObject *Py_UNUSED(other))
 {
-    return PyErr_Format(PyExc_TypeError,
-        "'*=' is not supported by %s; use '*' instead", Py_TYPE(self)->tp_name);
+    PyErr_SetString(PyExc_TypeError, "'*=' is not supported by SequenceProxy; use '*' instead");
+    return NULL;
 }
 
 static PyObject *
 setproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
 {
-    PyObject *source = proxy_parse_arg(type, args, kwargs);
+    PyObject *source = proxy_parse_arg("SetProxy", args, kwargs);
     if (source == NULL) {
         return NULL;
     }
@@ -245,7 +247,8 @@ setproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
         int is_set = PyObject_IsInstance(source, state->set_abc);
         if (is_set <= 0) {
             if (is_set == 0) {
-                PyErr_SetString(PyExc_TypeError, "SetProxy requires a set");
+                return PyErr_Format(PyExc_TypeError, "SetProxy() argument must be a set, not %s",
+                                    Py_TYPE(source)->tp_name);
             }
             return NULL;
         }
@@ -287,31 +290,31 @@ setproxy_xor(PyObject *left, PyObject *right)
 }
 
 static PyObject *
-setproxy_ior(PyObject *self, PyObject *Py_UNUSED(other))
+setproxy_ior(PyObject *Py_UNUSED(self), PyObject *Py_UNUSED(other))
 {
-    return PyErr_Format(PyExc_TypeError,
-        "'|=' is not supported by %s; use '|' instead", Py_TYPE(self)->tp_name);
+    PyErr_SetString(PyExc_TypeError, "'|=' is not supported by SetProxy; use '|' instead");
+    return NULL;
 }
 
 static PyObject *
-setproxy_iand(PyObject *self, PyObject *Py_UNUSED(other))
+setproxy_iand(PyObject *Py_UNUSED(self), PyObject *Py_UNUSED(other))
 {
-    return PyErr_Format(PyExc_TypeError,
-        "'&=' is not supported by %s; use '&' instead", Py_TYPE(self)->tp_name);
+    PyErr_SetString(PyExc_TypeError, "'&=' is not supported by SetProxy; use '&' instead");
+    return NULL;
 }
 
 static PyObject *
-setproxy_isub(PyObject *self, PyObject *Py_UNUSED(other))
+setproxy_isub(PyObject *Py_UNUSED(self), PyObject *Py_UNUSED(other))
 {
-    return PyErr_Format(PyExc_TypeError,
-        "'-=' is not supported by %s; use '-' instead", Py_TYPE(self)->tp_name);
+    PyErr_SetString(PyExc_TypeError, "'-=' is not supported by SetProxy; use '-' instead");
+    return NULL;
 }
 
 static PyObject *
-setproxy_ixor(PyObject *self, PyObject *Py_UNUSED(other))
+setproxy_ixor(PyObject *Py_UNUSED(self), PyObject *Py_UNUSED(other))
 {
-    return PyErr_Format(PyExc_TypeError,
-        "'^=' is not supported by %s; use '^' instead", Py_TYPE(self)->tp_name);
+    PyErr_SetString(PyExc_TypeError, "'^=' is not supported by SetProxy; use '^' instead");
+    return NULL;
 }
 
 static PyMethodDef sequenceproxy_methods[] = {
