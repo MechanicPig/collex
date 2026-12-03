@@ -74,7 +74,8 @@ sequenceproxy_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
     if (source == NULL) {
         return NULL;
     }
-    if (PyAnyDict_Check(source) || !PySequence_Check(source)) {
+    /* PySequence_Check excludes dict subclasses, but not frozendict subclasses. */
+    if (!PySequence_Check(source) || PyFrozenDict_Check(source)) {
         return PyErr_Format(PyExc_TypeError, "SequenceProxy() argument must be a sequence, not %s",
                             Py_TYPE(source)->tp_name);
     }

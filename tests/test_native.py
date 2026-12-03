@@ -1166,6 +1166,15 @@ def test_sequence_proxy_rejects_native_dicts(source: object) -> None:
     )
 
 
+def test_sequence_proxy_rejects_frozendict_subclass_with_getitem() -> None:
+    class Frozen(frozendict[int, int]):
+        def __getitem__(self, key: int, /) -> int:
+            return super().__getitem__(key)
+
+    with pytest.raises(TypeError, match='argument must be a sequence, not Frozen'):
+        SequenceProxy(cast(Sequence[int], Frozen({0: 1})))
+
+
 @pytest.mark.parametrize('source', [0, object(), iter([])])
 def test_set_proxy_rejects_unsupported_sources(source: object) -> None:
     with pytest.raises(TypeError) as error:
