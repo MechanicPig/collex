@@ -24,17 +24,17 @@ class OrderedDict[KT, VT](dict[KT, VT]):
     @overload
     def __or__(self, other: dict[KT, VT] | frozendict[KT, VT], /) -> Self: ...
     @overload
-    def __or__[KT2, VT2](
-        self, other: dict[KT2, VT2] | frozendict[KT2, VT2], /
-    ) -> OrderedDict[KT | KT2, VT | VT2]: ...
+    def __or__[T1, T2](
+        self, other: dict[T1, T2] | frozendict[T1, T2], /
+    ) -> OrderedDict[KT | T1, VT | T2]: ...
     # The reflected slot returns an OrderedDict when invoked with a frozendict.
     # A frozendict on the left of | can handle the expression itself.
     @overload
     def __ror__(self, other: dict[KT, VT] | frozendict[KT, VT], /) -> Self: ...
     @overload
-    def __ror__[KT2, VT2](  # pyright: ignore[reportIncompatibleMethodOverride]
-        self, other: dict[KT2, VT2] | frozendict[KT2, VT2], /
-    ) -> OrderedDict[KT | KT2, VT | VT2]: ...
+    def __ror__[T1, T2](  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, other: dict[T1, T2] | frozendict[T1, T2], /
+    ) -> OrderedDict[KT | T1, VT | T2]: ...
 
     # Match typeshed's dict.fromkeys overloads while allowing keyword arguments.
     @classmethod

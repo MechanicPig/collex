@@ -456,22 +456,22 @@ class CaseFoldDict[VT](_CaseFoldMapping[VT, dict[str, VT]], MutableMapping[str, 
     @overload
     def __or__(self, other: Mapping[str, VT], /) -> Self: ...
     @overload
-    def __or__[VT2](self, other: Mapping[str, VT2], /) -> CaseFoldDict[VT | VT2]: ...
-    def __or__[VT2](self, other: Mapping[str, VT2], /) -> CaseFoldDict[VT | VT2]:
+    def __or__[T](self, other: Mapping[str, T], /) -> CaseFoldDict[VT | T]: ...
+    def __or__[T](self, other: Mapping[str, T], /) -> CaseFoldDict[VT | T]:
         if not isinstance(other, Mapping):
             return NotImplemented
-        result = cast(CaseFoldDict[VT | VT2], self.copy())
+        result = cast(CaseFoldDict[VT | T], self.copy())
         result.update(other)
         return result
 
     @overload
     def __ror__(self, other: Mapping[str, VT], /) -> Self: ...
     @overload
-    def __ror__[VT2](self, other: Mapping[str, VT2], /) -> CaseFoldDict[VT | VT2]: ...
-    def __ror__[VT2](self, other: Mapping[str, VT2], /) -> CaseFoldDict[VT | VT2]:
+    def __ror__[T](self, other: Mapping[str, T], /) -> CaseFoldDict[VT | T]: ...
+    def __ror__[T](self, other: Mapping[str, T], /) -> CaseFoldDict[VT | T]:
         if not isinstance(other, Mapping):
             return NotImplemented
-        result = cast(type[CaseFoldDict[VT | VT2]], type(self))(other)
+        result = cast(type[CaseFoldDict[VT | T]], type(self))(other)
         result.update(self)
         return result
 
@@ -525,18 +525,18 @@ class FrozenCaseFoldDict[VT](_CaseFoldMapping[VT, frozendict[str, VT]]):
     def copy(self, /) -> Self:
         return self if type(self) is FrozenCaseFoldDict else type(self)(self)
 
-    def _merge[VT2](
-        self, left: Mapping[str, VT | VT2], right: Mapping[str, VT | VT2]
-    ) -> FrozenCaseFoldDict[VT | VT2]:
-        merged: CaseFoldDict[VT | VT2] = CaseFoldDict(left)
+    def _merge[T](
+        self, left: Mapping[str, VT | T], right: Mapping[str, VT | T]
+    ) -> FrozenCaseFoldDict[VT | T]:
+        merged: CaseFoldDict[VT | T] = CaseFoldDict(left)
         merged.update(right)
-        return cast(type[FrozenCaseFoldDict[VT | VT2]], type(self))(merged)
+        return cast(type[FrozenCaseFoldDict[VT | T]], type(self))(merged)
 
     @overload
     def __or__(self, other: Mapping[str, VT], /) -> Self: ...
     @overload
-    def __or__[VT2](self, other: Mapping[str, VT2], /) -> FrozenCaseFoldDict[VT | VT2]: ...
-    def __or__[VT2](self, other: Mapping[str, VT2], /) -> FrozenCaseFoldDict[VT | VT2]:
+    def __or__[T](self, other: Mapping[str, T], /) -> FrozenCaseFoldDict[VT | T]: ...
+    def __or__[T](self, other: Mapping[str, T], /) -> FrozenCaseFoldDict[VT | T]:
         if not isinstance(other, Mapping):
             return NotImplemented
         return self._merge(self, other)
@@ -544,8 +544,8 @@ class FrozenCaseFoldDict[VT](_CaseFoldMapping[VT, frozendict[str, VT]]):
     @overload
     def __ror__(self, other: Mapping[str, VT], /) -> Self: ...
     @overload
-    def __ror__[VT2](self, other: Mapping[str, VT2], /) -> FrozenCaseFoldDict[VT | VT2]: ...
-    def __ror__[VT2](self, other: Mapping[str, VT2], /) -> FrozenCaseFoldDict[VT | VT2]:
+    def __ror__[T](self, other: Mapping[str, T], /) -> FrozenCaseFoldDict[VT | T]: ...
+    def __ror__[T](self, other: Mapping[str, T], /) -> FrozenCaseFoldDict[VT | T]:
         if not isinstance(other, Mapping):
             return NotImplemented
         return self._merge(other, self)
