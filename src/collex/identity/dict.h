@@ -52,9 +52,21 @@ iddict_next(IdentityDictKeysObject *keys, Py_ssize_t *pos)
 
 IdentityDictObject *iddict_copy_exact(IdentityDictObject *);
 int iddict_contains_key(IdentityDictObject *, PyObject *);
+int iddict_contains_key_lock_held(IdentityDictObject *, PyObject *);
+Py_ssize_t iddict_size(IdentityDictObject *);
 PyObject *iddict_value_ref(IdentityDictObject *, PyObject *);
 
 enum iddictview_kind { IDDICT_KEYS, IDDICT_ITEMS, IDDICT_VALUES };
+
+typedef struct {
+    PyTypeObject *dict_type;
+    PyTypeObject *set_type;
+    PyTypeObject *dict_iter_type;
+    PyTypeObject *set_iter_type;
+    PyTypeObject *view_types[3];
+} identity_state;
+
+identity_state *identity_get_state(PyObject *);
 
 PyObject *iddictview_new(IdentityDictObject *, enum iddictview_kind);
 PyObject *iddictiter_new(IdentityDictObject *, enum iddictview_kind, int);

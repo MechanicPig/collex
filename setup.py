@@ -1,3 +1,6 @@
+import sys
+import sysconfig
+
 from setuptools import Extension, setup
 from setuptools.command.build_ext import build_ext
 
@@ -10,6 +13,8 @@ class BuildExt(build_ext):
             self.inplace = False
 
     def build_extension(self, ext: Extension) -> None:
+        if sys.platform == 'win32' and sysconfig.get_config_var('Py_GIL_DISABLED'):
+            ext.define_macros.append(('Py_GIL_DISABLED', '1'))
         if ext.name == 'collex.identity._identity' and self.compiler.compiler_type in {
             'unix',
             'mingw32',

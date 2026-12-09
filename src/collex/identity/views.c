@@ -20,13 +20,13 @@ typedef struct {
     int di_reverse;
 } IdentityDictIterator;
 
-static PyTypeObject IdentityKeysType;
-static PyTypeObject IdentityItemsType;
-static PyTypeObject IdentityValuesType;
+static char iddictkeys_token;
+static char iddictitems_token;
 
 static int
 iddictiter_traverse(IdentityDictIterator *it, visitproc visit, void *arg)
 {
+    Py_VISIT(Py_TYPE(it));
     Py_VISIT(it->di_dict);
     Py_VISIT(it->di_result);
     return 0;
@@ -43,13 +43,15 @@ iddictiter_clear(IdentityDictIterator *it)
 static void
 iddictiter_dealloc(IdentityDictIterator *it)
 {
+    PyTypeObject *type = Py_TYPE(it);
     PyObject_GC_UnTrack(it);
     iddictiter_clear(it);
     PyObject_GC_Del(it);
+    Py_DECREF(type);
 }
 
 static PyObject *
-iddictiter_iternext(IdentityDictIterator *it)
+iddictiter_iternext_lock_held(IdentityDictIterator *it)
 {
     IdentityDictObject *mapping = it->di_dict;
     if (mapping == NULL) {
@@ -86,25 +88,55 @@ iddictiter_iternext(IdentityDictIterator *it)
 }
 
 static PyObject *
+iddictiter_iternext(IdentityDictIterator *it)
+{
+    IdentityDictObject *owner;
+    Py_BEGIN_CRITICAL_SECTION((PyObject *)it);
+    owner = (IdentityDictObject *)Py_XNewRef(it->di_dict);
+    Py_END_CRITICAL_SECTION();
+    if (owner == NULL) {
+        return NULL;
+    }
+
+    PyObject *result = NULL;
+    Py_BEGIN_CRITICAL_SECTION2((PyObject *)it, (PyObject *)owner);
+    if (it->di_dict != NULL) {
+        result = iddictiter_iternext_lock_held(it);
+    }
+    Py_END_CRITICAL_SECTION2();
+    Py_DECREF(owner);
+    return result;
+}
+
+static PyObject *
 iddictiter_length_hint(IdentityDictIterator *it, PyObject *Py_UNUSED(ignored))
 {
+    IdentityDictObject *mapping;
+    Py_BEGIN_CRITICAL_SECTION((PyObject *)it);
+    mapping = (IdentityDictObject *)Py_XNewRef(it->di_dict);
+    Py_END_CRITICAL_SECTION();
     Py_ssize_t length = 0;
-    if (it->di_dict != NULL && it->di_dict->version == it->di_version) {
-        length = it->len;
+    if (mapping != NULL) {
+        Py_BEGIN_CRITICAL_SECTION2((PyObject *)it, (PyObject *)mapping);
+        if (it->di_dict != NULL && mapping->version == it->di_version) {
+            length = it->len;
+        }
+        Py_END_CRITICAL_SECTION2();
+        Py_DECREF(mapping);
     }
     return PyLong_FromSsize_t(length);
 }
 
-static PyTypeObject IdentityIteratorType;
 
 static PyObject *
 iddictiter_reduce(IdentityDictIterator *it, PyObject *Py_UNUSED(ignored))
 {
     IdentityDictIterator *snapshot =
-        PyObject_GC_New(IdentityDictIterator, &IdentityIteratorType);
+        PyObject_GC_New(IdentityDictIterator, Py_TYPE(it));
     if (snapshot == NULL) {
         return NULL;
     }
+    Py_BEGIN_CRITICAL_SECTION((PyObject *)it);
     snapshot->di_dict = (IdentityDictObject *)Py_XNewRef(it->di_dict);
     snapshot->di_result = Py_XNewRef(it->di_result);
     snapshot->di_pos = it->di_pos;
@@ -112,6 +144,7 @@ iddictiter_reduce(IdentityDictIterator *it, PyObject *Py_UNUSED(ignored))
     snapshot->di_version = it->di_version;
     snapshot->di_kind = it->di_kind;
     snapshot->di_reverse = it->di_reverse;
+    Py_END_CRITICAL_SECTION();
     PyObject_GC_Track(snapshot);
     PyObject *items = PySequence_List((PyObject *)snapshot);
     Py_DECREF(snapshot);
@@ -132,17 +165,22 @@ static PyMethodDef iddictiter_methods[] = {
     {NULL},
 };
 
-static PyTypeObject IdentityIteratorType = {
-    PyVarObject_HEAD_INIT(NULL, 0)
-    .tp_name = "collex.iddict_iterator",
-    .tp_basicsize = sizeof(IdentityDictIterator),
-    .tp_dealloc = (destructor)iddictiter_dealloc,
-    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_DISALLOW_INSTANTIATION,
-    .tp_traverse = (traverseproc)iddictiter_traverse,
-    .tp_clear = (inquiry)iddictiter_clear,
-    .tp_iter = PyObject_SelfIter,
-    .tp_iternext = (iternextfunc)iddictiter_iternext,
-    .tp_methods = iddictiter_methods,
+static PyType_Slot IdentityIteratorType_slots[] = {
+    {Py_tp_dealloc, (void *)(destructor)iddictiter_dealloc},
+    {Py_tp_traverse, (void *)(traverseproc)iddictiter_traverse},
+    {Py_tp_clear, (void *)(inquiry)iddictiter_clear},
+    {Py_tp_iter, (void *)PyObject_SelfIter},
+    {Py_tp_iternext, (void *)(iternextfunc)iddictiter_iternext},
+    {Py_tp_methods, (void *)iddictiter_methods},
+    {0, NULL},
+};
+
+static PyType_Spec IdentityIteratorType_spec = {
+    .name = "collex.iddict_iterator",
+    .basicsize = sizeof(IdentityDictIterator),
+    .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
+             Py_TPFLAGS_DISALLOW_INSTANTIATION | Py_TPFLAGS_IMMUTABLETYPE,
+    .slots = IdentityIteratorType_slots,
 };
 
 PyObject *
@@ -155,17 +193,19 @@ iddictiter_new(IdentityDictObject *mapping, enum iddictview_kind kind, int rever
             return NULL;
         }
     }
-    IdentityDictIterator *it = PyObject_GC_New(IdentityDictIterator, &IdentityIteratorType);
+    IdentityDictIterator *it = PyObject_GC_New(IdentityDictIterator, identity_get_state((PyObject *)mapping)->dict_iter_type);
     if (it == NULL) {
         Py_XDECREF(result);
         return NULL;
     }
     it->di_dict = (IdentityDictObject *)Py_NewRef(mapping);
     it->di_result = result;
+    Py_BEGIN_CRITICAL_SECTION((PyObject *)mapping);
     Py_ssize_t nentries = mapping->ma_keys == NULL ? 0 : mapping->ma_keys->dk_nentries;
     it->di_pos = reverse ? nentries - 1 : 0;
     it->len = mapping->ma_used;
     it->di_version = mapping->version;
+    Py_END_CRITICAL_SECTION();
     it->di_kind = kind;
     it->di_reverse = reverse;
     PyObject_GC_Track(it);
@@ -175,6 +215,7 @@ iddictiter_new(IdentityDictObject *mapping, enum iddictview_kind kind, int rever
 static int
 iddictview_traverse(IdentityDictView *self, visitproc visit, void *arg)
 {
+    Py_VISIT(Py_TYPE(self));
     Py_VISIT(self->dv_dict);
     return 0;
 }
@@ -189,24 +230,26 @@ iddictview_clear(IdentityDictView *self)
 static void
 iddictview_dealloc(IdentityDictView *self)
 {
+    PyTypeObject *type = Py_TYPE(self);
     PyObject_GC_UnTrack(self);
     iddictview_clear(self);
     PyObject_GC_Del(self);
+    Py_DECREF(type);
 }
 
 static Py_ssize_t
 iddictview_length(IdentityDictView *self)
 {
-    return self->dv_dict == NULL ? 0 : self->dv_dict->ma_used;
+    return iddict_size(self->dv_dict);
 }
 
 static enum iddictview_kind
 iddictview_kind(IdentityDictView *self)
 {
-    if (Py_IS_TYPE(self, &IdentityKeysType)) {
+    if (PyType_GetSlot(Py_TYPE(self), Py_tp_token) == &iddictkeys_token) {
         return IDDICT_KEYS;
     }
-    if (Py_IS_TYPE(self, &IdentityItemsType)) {
+    if (PyType_GetSlot(Py_TYPE(self), Py_tp_token) == &iddictitems_token) {
         return IDDICT_ITEMS;
     }
     return IDDICT_VALUES;
@@ -281,13 +324,13 @@ iddictitems_contains(IdentityDictView *self, PyObject *item)
 static int
 iddictview_is_set(PyObject *op)
 {
-    return Py_IS_TYPE(op, &IdentityKeysType) || Py_IS_TYPE(op, &IdentityItemsType);
+    return PyType_GetSlot(Py_TYPE(op), Py_tp_token) == &iddictkeys_token || PyType_GetSlot(Py_TYPE(op), Py_tp_token) == &iddictitems_token;
 }
 
 int
 iddictkeys_check(PyObject *op)
 {
-    return Py_IS_TYPE(op, &IdentityKeysType);
+    return PyType_GetSlot(Py_TYPE(op), Py_tp_token) == &iddictkeys_token;
 }
 
 IdentityDictObject *
@@ -320,7 +363,7 @@ iddictitems_all_match(PyObject *container, PyObject *iterable, int expected)
 static PyObject *
 iddictitems_richcompare(PyObject *left, PyObject *right, int op)
 {
-    if (!Py_IS_TYPE(right, &IdentityItemsType)) {
+    if (PyType_GetSlot(Py_TYPE(right), Py_tp_token) != &iddictitems_token) {
         Py_RETURN_NOTIMPLEMENTED;
     }
     Py_ssize_t a = PyObject_Size(left), b = PyObject_Size(right);
@@ -519,34 +562,6 @@ iddictitems_xor(PyObject *left, PyObject *right)
     return iddictitems_subtract((IdentityDictView *)right, left, 1);
 }
 
-static PyNumberMethods iddictitems_as_number = {
-    .nb_and = iddictitems_and,
-    .nb_or = iddictitems_or,
-    .nb_subtract = iddictitems_sub,
-    .nb_xor = iddictitems_xor,
-};
-
-static PyNumberMethods iddictkeys_as_number = {
-    .nb_and = idsetlike_intersection,
-    .nb_or = idsetlike_union,
-    .nb_subtract = idsetlike_difference,
-    .nb_xor = idsetlike_symmetric_difference,
-};
-
-static PySequenceMethods iddictkeys_as_sequence = {
-    .sq_length = (lenfunc)iddictview_length,
-    .sq_contains = (objobjproc)iddictkeys_contains,
-};
-
-static PySequenceMethods iddictitems_as_sequence = {
-    .sq_length = (lenfunc)iddictview_length,
-    .sq_contains = (objobjproc)iddictitems_contains,
-};
-
-static PySequenceMethods iddictvalues_as_sequence = {
-    .sq_length = (lenfunc)iddictview_length,
-};
-
 static PyMethodDef iddictkeys_methods[] = {
     {"__reversed__", (PyCFunction)iddictview_reversed, METH_NOARGS, NULL},
     {"isdisjoint", idsetlike_isdisjoint, METH_O, NULL},
@@ -569,62 +584,87 @@ static PyGetSetDef iddictview_getset[] = {
     {NULL},
 };
 
-static PyTypeObject IdentityKeysType = {
-    PyVarObject_HEAD_INIT(NULL, 0)
-    .tp_name = "collex.iddict_keys",
-    .tp_basicsize = sizeof(IdentityDictView),
-    .tp_dealloc = (destructor)iddictview_dealloc,
-    .tp_repr = (reprfunc)iddictview_repr,
-    .tp_as_number = &iddictkeys_as_number,
-    .tp_as_sequence = &iddictkeys_as_sequence,
-    .tp_hash = PyObject_HashNotImplemented,
-    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_DISALLOW_INSTANTIATION,
-    .tp_traverse = (traverseproc)iddictview_traverse,
-    .tp_clear = (inquiry)iddictview_clear,
-    .tp_richcompare = idsetlike_richcompare,
-    .tp_iter = (getiterfunc)iddictview_iter,
-    .tp_methods = iddictkeys_methods,
-    .tp_getset = iddictview_getset,
+static PyType_Slot IdentityKeysType_slots[] = {
+    {Py_tp_dealloc, (void *)(destructor)iddictview_dealloc},
+    {Py_tp_repr, (void *)(reprfunc)iddictview_repr},
+    {Py_nb_and, (void *)idsetlike_intersection},
+    {Py_nb_or, (void *)idsetlike_union},
+    {Py_nb_subtract, (void *)idsetlike_difference},
+    {Py_nb_xor, (void *)idsetlike_symmetric_difference},
+    {Py_sq_length, (void *)(lenfunc)iddictview_length},
+    {Py_sq_contains, (void *)(objobjproc)iddictkeys_contains},
+    {Py_tp_hash, (void *)PyObject_HashNotImplemented},
+    {Py_tp_traverse, (void *)(traverseproc)iddictview_traverse},
+    {Py_tp_clear, (void *)(inquiry)iddictview_clear},
+    {Py_tp_richcompare, (void *)idsetlike_richcompare},
+    {Py_tp_iter, (void *)(getiterfunc)iddictview_iter},
+    {Py_tp_methods, (void *)iddictkeys_methods},
+    {Py_tp_getset, (void *)iddictview_getset},
+    {Py_tp_token, (void *)&iddictkeys_token},
+    {0, NULL},
 };
 
-static PyTypeObject IdentityItemsType = {
-    PyVarObject_HEAD_INIT(NULL, 0)
-    .tp_name = "collex.iddict_items",
-    .tp_basicsize = sizeof(IdentityDictView),
-    .tp_dealloc = (destructor)iddictview_dealloc,
-    .tp_repr = (reprfunc)iddictview_repr,
-    .tp_as_number = &iddictitems_as_number,
-    .tp_as_sequence = &iddictitems_as_sequence,
-    .tp_hash = PyObject_HashNotImplemented,
-    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_DISALLOW_INSTANTIATION,
-    .tp_traverse = (traverseproc)iddictview_traverse,
-    .tp_clear = (inquiry)iddictview_clear,
-    .tp_richcompare = iddictitems_richcompare,
-    .tp_iter = (getiterfunc)iddictview_iter,
-    .tp_methods = iddictitems_methods,
-    .tp_getset = iddictview_getset,
+static PyType_Spec IdentityKeysType_spec = {
+    .name = "collex.iddict_keys",
+    .basicsize = sizeof(IdentityDictView),
+    .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
+             Py_TPFLAGS_DISALLOW_INSTANTIATION | Py_TPFLAGS_IMMUTABLETYPE,
+    .slots = IdentityKeysType_slots,
 };
 
-static PyTypeObject IdentityValuesType = {
-    PyVarObject_HEAD_INIT(NULL, 0)
-    .tp_name = "collex.iddict_values",
-    .tp_basicsize = sizeof(IdentityDictView),
-    .tp_dealloc = (destructor)iddictview_dealloc,
-    .tp_repr = (reprfunc)iddictview_repr,
-    .tp_as_sequence = &iddictvalues_as_sequence,
-    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_DISALLOW_INSTANTIATION,
-    .tp_traverse = (traverseproc)iddictview_traverse,
-    .tp_clear = (inquiry)iddictview_clear,
-    .tp_iter = (getiterfunc)iddictview_iter,
-    .tp_methods = iddictvalues_methods,
-    .tp_getset = iddictview_getset,
+static PyType_Slot IdentityItemsType_slots[] = {
+    {Py_tp_dealloc, (void *)(destructor)iddictview_dealloc},
+    {Py_tp_repr, (void *)(reprfunc)iddictview_repr},
+    {Py_nb_and, (void *)iddictitems_and},
+    {Py_nb_or, (void *)iddictitems_or},
+    {Py_nb_subtract, (void *)iddictitems_sub},
+    {Py_nb_xor, (void *)iddictitems_xor},
+    {Py_sq_length, (void *)(lenfunc)iddictview_length},
+    {Py_sq_contains, (void *)(objobjproc)iddictitems_contains},
+    {Py_tp_hash, (void *)PyObject_HashNotImplemented},
+    {Py_tp_traverse, (void *)(traverseproc)iddictview_traverse},
+    {Py_tp_clear, (void *)(inquiry)iddictview_clear},
+    {Py_tp_richcompare, (void *)iddictitems_richcompare},
+    {Py_tp_iter, (void *)(getiterfunc)iddictview_iter},
+    {Py_tp_methods, (void *)iddictitems_methods},
+    {Py_tp_getset, (void *)iddictview_getset},
+    {Py_tp_token, (void *)&iddictitems_token},
+    {0, NULL},
+};
+
+static PyType_Spec IdentityItemsType_spec = {
+    .name = "collex.iddict_items",
+    .basicsize = sizeof(IdentityDictView),
+    .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
+             Py_TPFLAGS_DISALLOW_INSTANTIATION | Py_TPFLAGS_IMMUTABLETYPE,
+    .slots = IdentityItemsType_slots,
+};
+
+static PyType_Slot IdentityValuesType_slots[] = {
+    {Py_tp_dealloc, (void *)(destructor)iddictview_dealloc},
+    {Py_tp_repr, (void *)(reprfunc)iddictview_repr},
+    {Py_sq_length, (void *)(lenfunc)iddictview_length},
+    {Py_tp_traverse, (void *)(traverseproc)iddictview_traverse},
+    {Py_tp_clear, (void *)(inquiry)iddictview_clear},
+    {Py_tp_iter, (void *)(getiterfunc)iddictview_iter},
+    {Py_tp_methods, (void *)iddictvalues_methods},
+    {Py_tp_getset, (void *)iddictview_getset},
+    {0, NULL},
+};
+
+static PyType_Spec IdentityValuesType_spec = {
+    .name = "collex.iddict_values",
+    .basicsize = sizeof(IdentityDictView),
+    .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
+             Py_TPFLAGS_DISALLOW_INSTANTIATION | Py_TPFLAGS_IMMUTABLETYPE,
+    .slots = IdentityValuesType_slots,
 };
 
 PyObject *
 iddictview_new(IdentityDictObject *mapping, enum iddictview_kind kind)
 {
-    PyTypeObject *types[] = {&IdentityKeysType, &IdentityItemsType, &IdentityValuesType};
-    IdentityDictView *view = PyObject_GC_New(IdentityDictView, types[kind]);
+    identity_state *state = identity_get_state((PyObject *)mapping);
+    IdentityDictView *view = PyObject_GC_New(IdentityDictView, state->view_types[kind]);
     if (view != NULL) {
         view->dv_dict = (IdentityDictObject *)Py_NewRef(mapping);
         PyObject_GC_Track(view);
@@ -635,11 +675,18 @@ iddictview_new(IdentityDictObject *mapping, enum iddictview_kind kind)
 int
 iddict_views_ready(PyObject *module)
 {
-    if (PyType_Ready(&IdentityIteratorType) < 0 ||
-        PyModule_AddType(module, &IdentityKeysType) < 0 ||
-        PyModule_AddType(module, &IdentityItemsType) < 0 ||
-        PyModule_AddType(module, &IdentityValuesType) < 0) {
+    identity_state *state = PyModule_GetState(module);
+    state->dict_iter_type = (PyTypeObject *)PyType_FromModuleAndSpec(
+        module, &IdentityIteratorType_spec, NULL);
+    if (state->dict_iter_type == NULL) {
         return -1;
+    }
+    PyType_Spec *specs[] = {&IdentityKeysType_spec, &IdentityItemsType_spec, &IdentityValuesType_spec};
+    for (int i = 0; i < 3; i++) {
+        state->view_types[i] = (PyTypeObject *)PyType_FromModuleAndSpec(module, specs[i], NULL);
+        if (state->view_types[i] == NULL || PyModule_AddType(module, state->view_types[i]) < 0) {
+            return -1;
+        }
     }
     return 0;
 }

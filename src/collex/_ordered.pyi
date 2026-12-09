@@ -2,6 +2,10 @@ from collections import _odict_items, _odict_keys, _odict_values
 from collections.abc import Iterable
 from typing import Any, Self, overload
 
+odict_keys: type[_odict_keys[Any, Any]]
+odict_items: type[_odict_items[Any, Any]]
+odict_values: type[_odict_values[Any, Any]]
+
 class OrderedDict[KT, VT](dict[KT, VT]):
     def popitem(self, last: bool = True) -> tuple[KT, VT]: ...
     def move_to_end(self, key: KT, last: bool = True) -> None: ...
