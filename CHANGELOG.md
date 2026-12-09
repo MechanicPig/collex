@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-09
 
 - Support free-threaded CPython 3.15 in the main interpreter.
 - Build and test wheels for both CPython 3.15 ABIs on the existing release platforms.
