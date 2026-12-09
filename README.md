@@ -1,8 +1,15 @@
 # collex
 
-Containers for CPython 3.15 with the GIL enabled. The development interpreter is
-CPython 3.15.2. Free-threaded CPython and subinterpreters are unsupported.
-The native extensions depend on CPython layouts and are built per minor version.
+Containers for standard and free-threaded CPython 3.15. Support is limited to
+the main interpreter. Importing `collex` on free-threaded CPython
+keeps the GIL disabled. The native extensions use CPython layouts and are built
+for each ABI. The release workflow builds `cp315-cp315` and `cp315-cp315t` wheels
+alongside one source distribution. Development and native validation use CPython 3.15.2.
+
+Native containers synchronize access to their storage. Iteration over a changing
+container can raise `RuntimeError`. Use application-level locking when operations
+need to run together or a traversal needs a stable view. An `OrderedDict` mutation
+can raise `RuntimeError` if another mutation is suspended in a key callback.
 
 ## Usage
 

@@ -5,13 +5,17 @@ archive=$(realpath "$1")
 build=$(realpath -m "$2")
 uv=$(command -v "${UV:-uv}")
 root=$(pwd)
+configure_args=(--with-pydebug)
+if [[ ${3:-} == --disable-gil ]]; then
+    configure_args+=(--disable-gil)
+fi
 
 mkdir -p "$build/cpython"
 if [[ ! -x "$build/cpython/python" ]]; then
     tar -xf "$archive" --strip-components=1 -C "$build/cpython"
     (
         cd "$build/cpython"
-        ./configure --with-pydebug >"$build/configure.log" 2>&1
+        ./configure "${configure_args[@]}" >"$build/configure.log" 2>&1
         make -j"${JOBS:-$(nproc)}" >"$build/build.log" 2>&1
     )
 fi
@@ -40,5 +44,7 @@ run_checks() {
 }
 
 run_checks debug CFLAGS=-Werror
-run_checks sanitized CC=gcc CFLAGS='-O1 -g -Werror -fno-omit-frame-pointer -fsanitize=address,undefined' \
-    LDFLAGS=-fsanitize=address,undefined
+if [[ ${3:-} != --disable-gil ]]; then
+    run_checks sanitized CC=gcc CFLAGS='-O1 -g -Werror -fno-omit-frame-pointer -fsanitize=address,undefined' \
+        LDFLAGS=-fsanitize=address,undefined
+fi

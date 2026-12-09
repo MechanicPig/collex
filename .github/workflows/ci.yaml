@@ -36,8 +36,11 @@ jobs:
         run: |
           archives=(dist/*.tar.gz)
           test "${#archives[@]}" -eq 1
-          uv run --no-project --isolated --python "$(cat .python-version)" \
-            --with "./${archives[0]}" --with pytest python -m pytest -q tests
+          version=$(cat .python-version)
+          for python in "$version" "${version}t"; do
+            uv run --no-project --isolated --python "$python" \
+              --with "./${archives[0]}" --with pytest python -m pytest -q tests
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-sdist
@@ -59,12 +62,20 @@ jobs:
           persist-credentials: false
       - uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e # v4.3.5
         env:
-          CIBW_BUILD: 'cp315-*'
+          CIBW_BUILD: 'cp315-* cp315t-*'
           CIBW_SKIP: '*-musllinux_*'
           CIBW_ARCHS: native
           CIBW_TEST_REQUIRES: pytest
           CIBW_TEST_SOURCES: tests
           CIBW_TEST_COMMAND: python -m pytest -q tests
+      - name: Verify both CPython ABIs
+        shell: bash
+        run: |
+          shopt -s nullglob
+          gil_wheels=(wheelhouse/*-cp315-cp315-*.whl)
+          free_threaded_wheels=(wheelhouse/*-cp315-cp315t-*.whl)
+          test "${#gil_wheels[@]}" -eq 1
+          test "${#free_threaded_wheels[@]}" -eq 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-${{ matrix.runner }}
@@ -72,10 +83,18 @@ jobs:
           if-no-files-found: error
 
   native-checks:
-    name: CPython debug and sanitizers
+    name: CPython native checks (${{ matrix.runtime }})
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runtime: GIL and sanitizers
+            configure-flag: ''
+          - runtime: free-threaded
+            configure-flag: --disable-gil
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,11 +104,13 @@ jobs:
           version: '0.13.7'
           enable-cache: false
       - name: Build and test native extensions
+        env:
+          CONFIGURE_FLAG: ${{ matrix.configure-flag }}
         run: |
           version=$(cat .python-version)
           curl --fail --retry 3 --location "https://codeload.github.com/python/cpython/tar.gz/refs/tags/v$version" \
             --output "$RUNNER_TEMP/cpython.tar.gz"
-          bash tools/check-native.sh "$RUNNER_TEMP/cpython.tar.gz" "$RUNNER_TEMP/collex-native"
+          bash tools/check-native.sh "$RUNNER_TEMP/cpython.tar.gz" "$RUNNER_TEMP/collex-native" "$CONFIGURE_FLAG"
 
   release:
     name: Create GitHub release
