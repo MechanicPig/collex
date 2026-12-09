@@ -6,11 +6,10 @@ from collections.abc import Iterator
 from concurrent import interpreters
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event
-from typing import cast
 
 import pytest
 
-from collex import IdentityDict, IdentitySet, OrderedDict, SequenceProxy, SetProxy
+from collex import CaseFoldDict, CaseFoldSet, IdentityDict, IdentitySet, OrderedDict
 
 IS_FREE_THREADED = bool(sysconfig.get_config_var('Py_GIL_DISABLED'))
 
@@ -33,84 +32,38 @@ def test_import_does_not_enable_gil() -> None:
     )
 
 
-def test_native_types_are_isolated_between_interpreters() -> None:
-    results = interpreters.create_queue()
-    script = """
-import gc
-import sys
-
-gil_enabled = sys._is_gil_enabled()
-from collex import IdentityDict, IdentitySet, OrderedDict, SequenceProxy, SetProxy
-assert sys._is_gil_enabled() == gil_enabled
-
-class Derived(IdentityDict):
-    pass
-
-ordered = OrderedDict(a=1, b=2)
-ordered.move_to_end('a')
-assert list(ordered.items()) == [('b', 2), ('a', 1)]
-identity = Derived([(ordered, 'value')])
-assert list(identity.copy().items()) == [(ordered, 'value')]
-assert IdentitySet([ordered]) == identity.keys()
-assert SequenceProxy(sequence=[1, 2, 2]).count(2) == 2
-assert SetProxy(set={1}).isdisjoint(SetProxy({2}))
-types = (OrderedDict, IdentityDict, IdentitySet, SequenceProxy, SetProxy,
-         type(ordered.keys()), type(iter(ordered)), type(identity.items()),
-         type(iter(identity)), type(iter(IdentitySet())))
-results.put(tuple(map(id, types)))
-
-# Leave a native cycle behind and run collection before interpreter teardown.
-ordered['iterator'] = iter(ordered)
-identity[identity] = identity.items()
-del identity, ordered
-gc.collect()
-"""
-    ordered = OrderedDict(a=1)
-    identity = IdentityDict([(ordered, None)])
-    main_types = {
-        id(cls)
-        for cls in (
-            OrderedDict,
-            IdentityDict,
-            IdentitySet,
-            SequenceProxy,
-            SetProxy,
-            type(ordered.keys()),
-            type(iter(ordered)),
-            type(identity.items()),
-            type(iter(identity)),
-            type(iter(IdentitySet())),
-        )
-    }
-    keeper = interpreters.create()
+def test_import_rejects_isolated_subinterpreters() -> None:
+    interpreter = interpreters.create()
     try:
-        keeper.prepare_main(results=results)
-        keeper.exec(script)
-        keeper_types = set(cast(tuple[int, ...], results.get(timeout=5)))
-        assert keeper_types.isdisjoint(main_types)
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            for _ in range(3):
-                visitor = interpreters.create()
-                try:
-                    visitor.prepare_main(results=results)
-                    futures = (pool.submit(keeper.exec, script), pool.submit(visitor.exec, script))
-                    for future in futures:
-                        future.result(timeout=10)
-                    groups = [set(cast(tuple[int, ...], results.get(timeout=5))) for _ in futures]
-                    groups.remove(keeper_types)
-                    assert groups[0].isdisjoint(main_types | keeper_types)
-                finally:
-                    visitor.close()
-                keeper.exec(script)
-                assert set(cast(tuple[int, ...], results.get(timeout=5))) == keeper_types
+        with pytest.raises(interpreters.ExecutionFailed, match=r'ImportError.*collex\._ordered'):
+            interpreter.exec('import collex')
     finally:
-        keeper.close()
-    assert identity[ordered] is None
-    assert list(ordered.items()) == [('a', 1)]
+        interpreter.close()
+
+
+def test_ordered_views_keep_native_comparisons() -> None:
+    ordered = OrderedDict(a=1)
+    folded = CaseFoldDict(A=1)
+    assert isinstance(ordered.keys(), type({}.keys()))
+    assert isinstance(ordered.items(), type({}.items()))
+    assert isinstance(ordered.values(), type({}.values()))
+    for left, right in (
+        (ordered.keys(), folded.keys()),
+        (ordered.items(), folded.items()),
+        (ordered.keys(), CaseFoldSet(['A'])),
+    ):
+        assert left == right and right == left
+        assert left <= right and right <= left
+
+    unhashable = OrderedDict(a=[1])
+    expected = {'a': [1]}
+    assert unhashable.items() == expected.items()
+    assert expected.items() == unhashable.items()
 
 
 @pytest.mark.skipif(not IS_FREE_THREADED, reason='requires a free-threaded build')
 def test_shared_containers_and_iterators() -> None:
+    assert not sys._is_gil_enabled()
     workers = 4
     keys = tuple(object() for _ in range(800))
     ordered = OrderedDict[int, int]()
@@ -149,6 +102,7 @@ def test_shared_containers_and_iterators() -> None:
 
 @pytest.mark.skipif(not IS_FREE_THREADED, reason='requires a free-threaded build')
 def test_native_scans_lock_both_owners() -> None:
+    assert not sys._is_gil_enabled()
     keys = tuple(object() for _ in range(128))
     left, right = IdentitySet(keys), IdentitySet(keys)
     mapping = IdentityDict.fromkeys(keys, 1)
@@ -181,6 +135,7 @@ def test_native_scans_lock_both_owners() -> None:
 
 @pytest.mark.skipif(not IS_FREE_THREADED, reason='requires a free-threaded build')
 def test_ordered_mutation_remains_guarded_during_hash_callback() -> None:
+    assert not sys._is_gil_enabled()
     entered = Event()
     release = Event()
 
@@ -203,3 +158,81 @@ def test_ordered_mutation_remains_guarded_during_hash_callback() -> None:
             release.set()
         future.result(timeout=10)
     assert list(mapping.items()) == [('old', 1), (key, 2)]
+
+
+def _exercise_order_updates() -> None:
+    assert not sys._is_gil_enabled()
+    mapping = OrderedDict.fromkeys(range(8), 0)
+    start = Barrier(3, timeout=10)
+
+    def move(key: int) -> None:
+        start.wait()
+        for _ in range(1_000):
+            mapping.move_to_end(key)
+            mapping.move_to_end(key, last=False)
+
+    def update() -> None:
+        start.wait()
+        for _ in range(1_000):
+            mapping[8] = 0
+            mapping.swap(6, 7)
+            mapping.rename_key(8, 9)
+            assert mapping.pop(9) == 0
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futures = (pool.submit(move, 0), pool.submit(move, 1), pool.submit(update))
+        for future in futures:
+            future.result()
+    assert dict(mapping) == dict.fromkeys(range(8), 0)
+    keys = list(mapping)
+    assert len(keys) == 8 and set(keys) == set(range(8))
+    assert list(reversed(mapping)) == keys[::-1]
+    assert list(mapping.items()) == [(key, 0) for key in keys]
+
+
+def _exercise_native_intersection_update() -> None:
+    assert not sys._is_gil_enabled()
+    keys = tuple(object() for _ in range(1_000))
+    added = object()
+    source = (*keys, added)
+    for other in (IdentitySet(source), IdentityDict.fromkeys(source, None).keys(), set(source)):
+        members = IdentitySet(keys)
+        start = Barrier(2, timeout=10)
+
+        def intersect() -> None:
+            start.wait()
+            for _ in range(350):
+                members.__iand__(other)
+
+        def insert() -> None:
+            start.wait()
+            for _ in range(1_500):
+                members.discard(added)
+                members.add(added)
+                assert added in members
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = (pool.submit(intersect), pool.submit(insert))
+            for future in futures:
+                future.result()
+        assert members == IdentitySet(source)
+        members.intersection_update(other)
+        assert members == IdentitySet(source)
+
+
+@pytest.mark.skipif(not IS_FREE_THREADED, reason='requires a free-threaded build')
+@pytest.mark.parametrize(
+    'worker', ['_exercise_order_updates', '_exercise_native_intersection_update']
+)
+def test_concurrent_mutations(worker: str) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            '-c',
+            'import runpy, sys; runpy.run_path(sys.argv[1])[sys.argv[2]]()',
+            __file__,
+            worker,
+        ],
+        check=True,
+        timeout=30,
+    )

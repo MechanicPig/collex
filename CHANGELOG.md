@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Support free-threaded CPython 3.15 and isolated subinterpreters with their own GIL.
+- Support free-threaded CPython 3.15 in the main interpreter.
 - Build and test wheels for both CPython 3.15 ABIs on the existing release platforms.
 
 ## 0.3.0 - 2026-12-03

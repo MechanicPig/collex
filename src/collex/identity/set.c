@@ -5,6 +5,10 @@
 #include <stddef.h>
 #include <string.h>
 
+#define Py_BUILD_CORE
+#include "internal/pycore_setobject.h"
+#undef Py_BUILD_CORE
+
 #define LINEAR_PROBES 9
 #define PERTURB_SHIFT 5
 
@@ -677,41 +681,75 @@ idsetlike_union(PyObject *left, PyObject *right)
     return (PyObject *)result;
 }
 
-static PyObject *
-idsetlike_intersection_native_lock_held(PyObject *container, PyObject *iterable)
+static int
+idsetlike_intersection_native_lock_held(IdentitySetObject *result, PyObject *left,
+                                        PyObject *right)
 {
-    if (idsetlike_size(container) == 0 || idsetlike_size(iterable) == 0) {
-        return (PyObject *)idset_new_empty(container);
+    if (idsetlike_size(left) == 0 || idsetlike_size(right) == 0) {
+        return 0;
     }
-    if (idset_check(container) && idset_check(iterable)) {
-        IdentitySetObject *a = (IdentitySetObject *)container;
-        IdentitySetObject *b = (IdentitySetObject *)iterable;
-
-        if (a->mask > b->mask) {
-            IdentitySetObject *swap = a;
-            a = b;
-            b = swap;
-        }
-        IdentitySetObject *result = idset_new_empty(container);
-        if (result != NULL && idset_add_matching(result, a, b, 1) < 0) {
-            Py_CLEAR(result);
-        }
-        return (PyObject *)result;
+    if (idsetlike_scan_size(left) > idsetlike_scan_size(right)) {
+        PyObject *swap = left;
+        left = right;
+        right = swap;
     }
-    if (idsetlike_scan_size(container) < idsetlike_scan_size(iterable)) {
-        return (PyObject *)idsetlike_select_lock_held(container, iterable, 1);
-    }
-    return (PyObject *)idsetlike_select_lock_held(iterable, container, 1);
+    return idsetlike_add_matching(result, left, right, 1);
 }
 
 static PyObject *
 idsetlike_intersection_native(PyObject *container, PyObject *iterable)
 {
-    PyObject *result;
+    IdentitySetObject *result = idset_new_empty(container);
+    if (result == NULL) {
+        return NULL;
+    }
+    int status;
     Py_BEGIN_CRITICAL_SECTION2(idsetlike_owner(container), idsetlike_owner(iterable));
-    result = idsetlike_intersection_native_lock_held(container, iterable);
+    status = idsetlike_intersection_native_lock_held(result, container, iterable);
     Py_END_CRITICAL_SECTION2();
-    return result;
+    if (status < 0) {
+        Py_CLEAR(result);
+    }
+    return (PyObject *)result;
+}
+
+/* Match the built-in set iteration order and pointer-identity membership.
+   Both operands are locked and the result is still private. */
+static int
+idset_intersection_builtin_lock_held(IdentitySetObject *result, IdentitySetObject *self,
+                                     PyObject *other)
+{
+    Py_ssize_t pos = 0;
+    PyObject *key;
+    Py_hash_t unused_hash;
+    while (result->used < self->used && _PySet_NextEntry(other, &pos, &key, &unused_hash) > 0) {
+        Py_hash_t hash = Py_HashPointer(key);
+        if (idset_contains_hashed(self, key, hash) && idset_add_hashed(result, key, hash) < 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int
+idset_intersection_update_sets(IdentitySetObject *self, PyObject *other)
+{
+    PyObject *left = (PyObject *)self;
+    IdentitySetObject *result = idset_new_empty(left);
+    if (result == NULL) {
+        return -1;
+    }
+    int native = idsetlike_check(other);
+    int status;
+    Py_BEGIN_CRITICAL_SECTION2(left, idsetlike_owner(other));
+    status = native ? idsetlike_intersection_native_lock_held(result, left, other) :
+                      idset_intersection_builtin_lock_held(result, self, other);
+    if (status == 0) {
+        idset_swap_bodies(self, result);
+    }
+    Py_END_CRITICAL_SECTION2();
+    Py_DECREF(result);
+    return status;
 }
 
 PyObject *
@@ -1666,7 +1704,14 @@ static PyObject *
 idset_intersection_update(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
     IdentitySetObject *set = (IdentitySetObject *)self;
-    if (idset_finish_update(set, idset_intersection_multi(set, args, nargs)) < 0) {
+    int status;
+    if (nargs == 1 && (idsetlike_check(args[0]) || PyAnySet_Check(args[0]))) {
+        status = idset_intersection_update_sets(set, args[0]);
+    }
+    else {
+        status = idset_finish_update(set, idset_intersection_multi(set, args, nargs));
+    }
+    if (status < 0) {
         return NULL;
     }
     Py_RETURN_NONE;
@@ -1740,8 +1785,8 @@ idset_iand(PyObject *left, PyObject *right)
     if (!idset_accepts_operands(left, right)) {
         Py_RETURN_NOTIMPLEMENTED;
     }
-    IdentitySetObject *result = (IdentitySetObject *)idsetlike_intersection(left, right);
-    return idset_finish_update((IdentitySetObject *)left, result) < 0 ? NULL : Py_NewRef(left);
+    return idset_intersection_update_sets((IdentitySetObject *)left, right) < 0 ?
+        NULL : Py_NewRef(left);
 }
 
 static PyObject *

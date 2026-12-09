@@ -1,7 +1,7 @@
 # collex
 
-Containers for CPython 3.15, including free-threaded builds and isolated
-subinterpreters with their own GIL. Importing `collex` on free-threaded CPython
+Containers for standard and free-threaded CPython 3.15. Support is limited to
+the main interpreter. Importing `collex` on free-threaded CPython
 keeps the GIL disabled. The native extensions use CPython layouts and are built
 for each ABI. The release workflow builds `cp315-cp315` and `cp315-cp315t` wheels
 alongside one source distribution. Development and native validation use CPython 3.15.2.
