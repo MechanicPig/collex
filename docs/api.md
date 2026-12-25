@@ -32,15 +32,43 @@ For two native identity operands `A` and `B`, intersection and `isdisjoint()` ta
 
 ## Case-folded containers
 
+`CaseFoldMapping[VT]` is the common read-only interface for `CaseFoldDict[VT]` and `FrozenCaseFoldDict[VT]`. It extends `collections.abc.Mapping[str, VT]` and is covariant in the value type `VT`. Use it in annotations or in an unparameterized `isinstance(obj, CaseFoldMapping)` check. The underlying mapping can still change.
+
+To implement a custom mapping, supply the abstract `.casefolded` property. It must return a read-only `Mapping[str, VT]` with already folded keys and ordinary case-sensitive lookup. If the contents can change, keep the mapping and its views live. The base class supplies folded lookups, iteration over normalized keys, comparisons and views. Comparing against a custom implementation can take linear extra space to preserve the order of value comparisons.
+
+`CaseFoldMapping` and its default views support forward iteration. Each view exposes a live, read-only `.mapping` with case-folded lookups, typed as `Mapping[str, VT]`. For `CaseFoldDict` and `FrozenCaseFoldDict`, the dictionary, its three views and their `.mapping` proxies also support `reversed()`. They iterate in reverse insertion order without copying the entries.
+
+```python
+from collections.abc import Iterable
+
+from collex import CaseFoldMapping, MappingProxy
+
+
+class ColumnIndex(CaseFoldMapping[int]):
+    def __init__(self, names: Iterable[str]) -> None:
+        self._columns = {name.casefold(): i for i, name in enumerate(names)}
+
+    @property
+    def casefolded(self) -> MappingProxy[str, int]:
+        return MappingProxy(self._columns)
+
+
+columns = ColumnIndex(['ID', 'Straße'])
+assert columns['STRASSE'] == 1
+assert 'STRASSE' not in columns.casefolded
+```
+
 `CaseFoldDict`, `FrozenCaseFoldDict`, `CaseFoldSet`, and `FrozenCaseFoldSet` normalize string keys or members with `str.casefold()`. Comparisons within the CaseFold mapping or set family use both operands' normalized storage. Like `OrderedDict`, these containers also recognize their native counterparts and subclasses. The mapping compares with `dict` and `frozendict`, while the set compares with `set` and `frozenset`. Native operands keep their own keys or members, so `CaseFoldDict(A=1) == {'a': 1}` and `CaseFoldSet(['A']) == {'a'}`. Neither matches its uppercase counterpart.
 
 Keeping native keys and members intact avoids collapsing distinct inputs during comparison. A frozen CaseFold container and a native frozen container with matching stored data have the same hash.
 
-CaseFold keys views and CaseFold sets share comparison rules. They also compare directly with native keys views from `dict` and `frozendict`, using the keys as stored. CaseFold items views follow the native items view's rules for comparison. They compare stored key/value pairs with other CaseFold items views, native keys and items views, and native sets. Membership in a CaseFold items view still folds the queried key. Comparisons between items views can handle unhashable values, just as native items views can.
+CaseFold keys views and CaseFold sets share comparison rules. They also compare directly with native keys views from `dict` and `frozendict`, using the keys as stored. CaseFold items views follow the native items view's rules for comparison. They compare stored key/value pairs with other CaseFold items views, native keys and items views, and native sets. Only two-element tuples match entries. Membership folds the queried key, while comparisons and set operations use stored keys. Comparisons between items views can handle unhashable values, just as native items views can.
 
 For other operands, comparison returns `NotImplemented` so a custom mapping or set can apply its own comparison rules. For example, an ABC set using the default comparison can match an uppercase member through a CaseFold set's membership test. Use `.casefolded` to pass the normalized storage to standard mapping or set comparisons.
 
 Mutable containers return a live proxy from `.casefolded`. The frozen mapping and set return a `frozendict` and `frozenset`, respectively. Frozen maps take shallow snapshots and are hashable when their values are hashable. A lookup performs normalization followed by a hash-table probe. Set algebra operators normalize ordinary operands and use the normalized members of CaseFold operands.
+
+`FrozenCaseFoldDict(source)` returns `source` itself when `type(source) is FrozenCaseFoldDict`. The constructor creates a new instance if you pass keyword entries or if either the source or the target type is a subclass.
 
 For mutable CaseFold containers, `copy.copy()` creates independent membership and preserves shallow references to stored values and ordinary subclass state.
 
