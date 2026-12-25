@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-25
 
 - Expose `CaseFoldMapping[VT]` as the abstract base of `CaseFoldDict` and `FrozenCaseFoldDict`. Custom mappings can implement `.casefolded` to inherit case-folded lookups and views.
 - Return the original object from `FrozenCaseFoldDict(source)` when the source is an exact `FrozenCaseFoldDict` and no keyword entries are supplied.
