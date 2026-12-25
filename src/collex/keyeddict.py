@@ -138,6 +138,9 @@ class KeyedDict[KT, VT](Mapping[KT, VT]):
     def pop(self, key: KT, /) -> VT: ...
 
     @overload
+    def pop(self, key: KT, /, default: VT) -> VT: ...
+
+    @overload
     def pop[T](self, key: KT, /, default: T) -> VT | T: ...
 
     def pop[T](self, key: KT, /, default: T | _MISSING = _MISSING) -> VT | T:
@@ -192,6 +195,7 @@ class KeyedOrderedDict[KT, VT](KeyedDict[KT, VT]):
 
     @overload
     def peek_before(self, anchor: KT, /) -> KT: ...
+
     @overload
     def peek_before[T](self, anchor: KT, default: T, /) -> KT | T: ...
 
@@ -202,6 +206,7 @@ class KeyedOrderedDict[KT, VT](KeyedDict[KT, VT]):
 
     @overload
     def peek_after(self, anchor: KT, /) -> KT: ...
+
     @overload
     def peek_after[T](self, anchor: KT, default: T, /) -> KT | T: ...
 

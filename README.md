@@ -71,10 +71,15 @@ assert route.mapping['CAMP'] == 'camp'  # Live, read-only view.
 ### Case-folded keys and members
 
 ```python
-from collex import CaseFoldDict, CaseFoldSet, FrozenCaseFoldDict, FrozenCaseFoldSet
+from collex import CaseFoldDict, CaseFoldMapping, CaseFoldSet, FrozenCaseFoldDict, FrozenCaseFoldSet
+
+
+def lookup(labels: CaseFoldMapping[int], name: str) -> int:
+    return labels[name]
+
 
 labels = CaseFoldDict({'Straße': 1})
-assert labels['STRASSE'] == 1
+assert lookup(labels, 'STRASSE') == 1
 folded = labels.casefolded  # Live, read-only canonical keys.
 labels['CAFÉ'] = 2
 assert folded['café'] == 2
@@ -84,6 +89,7 @@ assert 'STRASSE' in members
 assert 'strasse' in members.casefolded  # Canonical member lookup.
 
 frozen_labels = FrozenCaseFoldDict(labels)
+assert lookup(frozen_labels, 'STRASSE') == 1
 frozen_members = FrozenCaseFoldSet(members)
 assert isinstance(frozen_labels.casefolded, frozendict)
 assert isinstance(frozen_members.casefolded, frozenset)

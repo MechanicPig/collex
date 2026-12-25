@@ -8,17 +8,20 @@ from collections.abc import (
     KeysView,
     Mapping,
     MutableMapping,
+    Reversible,
     Set as AbstractSet,
     ValuesView,
 )
 from copy import copy
 from dataclasses import dataclass
+from inspect import isabstract
 from types import NotImplementedType
 
 import pytest
 
 from collex import (
     CaseFoldDict,
+    CaseFoldMapping,
     CaseFoldSet,
     FrozenCaseFoldDict,
     FrozenCaseFoldSet,
@@ -196,7 +199,7 @@ def test_identity_dict_reflected_dispatch_for_subclasses() -> None:
         def __ror__[KT, VT](
             self, other: IdentityDict[KT, VT], /
         ) -> IdentityDict[KT | str, VT | int]:
-            return IdentityDict(reflected=1)
+            return IdentityDict([('reflected', 1)])
 
     left, right = Forward(a=1, b=2), Inherited(a=3)
     result = operator.or_(left, right)
@@ -226,6 +229,81 @@ class CaseFoldableKey:
 
     def casefold(self) -> str:
         return self.value.casefold()
+
+
+def test_case_fold_mapping_is_the_common_read_only_interface() -> None:
+    assert isabstract(CaseFoldMapping)
+    assert issubclass(CaseFoldMapping, Mapping)
+    assert not issubclass(CaseFoldMapping, MutableMapping)
+    assert not issubclass(CaseFoldMapping, Reversible)
+    assert isinstance(CaseFoldDict(), CaseFoldMapping)
+    assert isinstance(FrozenCaseFoldDict(), CaseFoldMapping)
+    assert not isinstance({}, CaseFoldMapping)
+    assert not isinstance(CaseFoldSet(), CaseFoldMapping)
+
+
+@pytest.mark.parametrize('factory', [dict, UserDict])
+def test_case_fold_mapping_subclass_only_needs_casefolded(
+    factory: Callable[[dict[str, int]], MutableMapping[str, int]],
+) -> None:
+    source = factory({'strasse': 1})
+
+    class Labels(CaseFoldMapping[int]):
+        __slots__ = ()
+
+        @property
+        def casefolded(self) -> Mapping[str, int]:
+            return MappingProxy(source)
+
+    labels = Labels()
+    assert labels['Straße'] == labels.get('STRASSE') == 1
+    assert labels.get('missing', 0) == 0
+    assert 'Straße' not in labels.casefolded
+    assert CaseFoldableKey('Straße') in labels
+    assert object() not in labels
+    with pytest.raises(KeyError):
+        labels['missing']
+
+    keys, items, values = labels.keys(), labels.items(), labels.values()
+    source['café'] = 2
+    assert len(labels) == 2
+    assert list(labels) == list(keys) == ['strasse', 'café']
+    assert list(items) == [('strasse', 1), ('café', 2)]
+    assert list(values) == [1, 2]
+    for obj in (labels, keys, items, values):
+        assert not isinstance(obj, Reversible)
+        with pytest.raises(TypeError):
+            reversed(obj)  # pyright: ignore[reportCallIssue, reportArgumentType]
+    for view in (keys, items, values):
+        assert view.mapping['CAFÉ'] == 2
+        assert not hasattr(view.mapping, '__setitem__')
+        with pytest.raises(TypeError):
+            reversed(view.mapping)  # pyright: ignore[reportCallIssue, reportArgumentType]
+    assert 'CAFÉ' in keys and ('Straße', 1) in items
+    assert keys & {'Straße'} == CaseFoldSet(['STRASSE'])
+
+    mutable = CaseFoldDict(labels)
+    frozen = FrozenCaseFoldDict(labels)
+    assert mutable == labels == frozen == mutable
+    assert labels == {'strasse': 1, 'café': 2}
+    assert labels != {'STRASSE': 1, 'café': 2}
+    source['strasse'] = 3
+    mutable.update(labels, CAFÉ=4)
+    assert mutable.casefolded == {'strasse': 3, 'café': 4}
+    assert frozen['Straße'] == 1
+
+
+@pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
+def test_case_fold_dict_and_views_are_reversible(
+    factory: type[CaseFoldDict[int]] | type[FrozenCaseFoldDict[int]],
+) -> None:
+    mapping = factory({'Straße': 1, 'CAFÉ': 2})
+    assert list(reversed(mapping)) == ['café', 'strasse']
+    assert list(reversed(mapping.keys())) == ['café', 'strasse']
+    assert list(reversed(mapping.items())) == [('café', 2), ('strasse', 1)]
+    assert list(reversed(mapping.values())) == [2, 1]
+    for view in (mapping.keys(), mapping.items(), mapping.values()):
+        assert list(reversed(view.mapping)) == ['café', 'strasse']
 
 
 def test_case_fold_dict_accepts_case_foldable_keys() -> None:
@@ -357,6 +435,14 @@ def test_case_fold_dict_copy_and_update_keep_independent_storage() -> None:
     assert repr(branch) == "CaseFoldDict({'first': 3})"
 
 
+@pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
+def test_case_fold_dict_accepts_constructor_parameter_names_as_keys(
+    factory: type[CaseFoldDict[int]] | type[FrozenCaseFoldDict[int]],
+) -> None:
+    mapping = factory(cls=1, self=2, other=3)
+    assert mapping.casefolded == {'cls': 1, 'self': 2, 'other': 3}
+
+
 def test_case_fold_dict_initialization_updates_existing_storage() -> None:
     def broken() -> Iterator[tuple[str, int]]:
         yield 'NEW', 3
@@ -388,6 +474,36 @@ def test_frozen_case_fold_dict_accepts_case_fold_dict_constructor_inputs() -> No
     assert overridden['everest'] == 5
 
 
+def test_frozen_case_fold_dict_reuses_exact_instances_without_keywords() -> None:
+    empty: FrozenCaseFoldDict[int] = FrozenCaseFoldDict()
+    original = FrozenCaseFoldDict({'Straße': 1})
+    assert FrozenCaseFoldDict(empty) is empty
+    assert FrozenCaseFoldDict(original) is original
+    assert FrozenCaseFoldDict(original, STRASSE=1) is not original
+
+    updated = FrozenCaseFoldDict(original, STRASSE=2)
+    assert updated is not original
+    assert updated.casefolded == {'strasse': 2}
+    assert original['Straße'] == 1
+
+
+def test_frozen_case_fold_dict_constructs_fresh_instances_for_subclasses() -> None:
+    class Derived(FrozenCaseFoldDict[int]):
+        def __init__(self, other: FrozenCaseFoldDict[int], /) -> None:
+            self.source = other
+
+    original = FrozenCaseFoldDict(A=1)
+    derived = Derived(original)
+    another = Derived(derived)
+    plain = FrozenCaseFoldDict(derived)
+    assert type(derived) is type(another) is Derived
+    assert another is not derived
+    assert another.source is derived
+    assert derived.source is original
+    assert type(plain) is FrozenCaseFoldDict
+    assert plain == another == derived == original
+
+
 def test_frozen_case_fold_dict_get_and_contains_query_storage() -> None:
     class WithExtraKey(FrozenCaseFoldDict[int]):
         def __getitem__(self, key: str, /) -> int:
@@ -402,7 +518,7 @@ def test_frozen_case_fold_dict_get_and_contains_query_storage() -> None:
 
 @pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
 def test_case_fold_dict_compares_native_storage_and_defers_to_custom_mappings(
-    factory: Callable[[dict[str, int]], CaseFoldDict[int] | FrozenCaseFoldDict[int]],
+    factory: Callable[[dict[str, int]], CaseFoldMapping[int]],
 ) -> None:
     class NativeDict(dict[str, int]):
         pass
@@ -425,6 +541,28 @@ def test_case_fold_dict_compares_native_storage_and_defers_to_custom_mappings(
     upper = UserDict(STRASSE=1)
     assert mapping != upper and upper != mapping
     assert mapping != IdentityDict([(['strasse'], 1)])
+
+
+@pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
+def test_case_fold_mapping_preserves_value_comparison_order(
+    factory: Callable[[dict[str, object]], CaseFoldMapping[object]],
+) -> None:
+    class Value:
+        def __init__(self, result: bool) -> None:
+            self.result = result
+
+        def __eq__(self, other: object, /) -> bool:
+            return self.result
+
+    class Custom(CaseFoldMapping[Value]):
+        @property
+        def casefolded(self) -> Mapping[str, Value]:
+            return MappingProxy({'a': Value(False)})
+
+    left = factory({'A': Value(True)})
+    for right in (CaseFoldDict(a=Value(False)), Custom()):
+        assert left == right
+        assert right != left
 
 
 def test_frozen_case_fold_dict_and_frozendict_share_equality_and_hash() -> None:
@@ -577,7 +715,7 @@ def test_case_fold_set_queries_ignore_unfoldable_nonmembers(
     assert not (members & {1})
     assert (members - {1}).casefolded == {'a'}
     with pytest.raises(TypeError, match='not case-foldable'):
-        _ = members | {1}
+        _ = members | {1}  # pyright: ignore[reportOperatorIssue]
 
 
 def test_mutable_case_fold_set_updates_without_rebinding() -> None:
@@ -672,9 +810,61 @@ def test_case_fold_set_updates_iterate_operands_in_order(
     assert members.casefolded == expected
 
 
+class _DerivedItemsDict(UserDict[str, str]):
+    class Items(ItemsView[str, str]):
+        pass
+
+    def items(self) -> ItemsView[str, str]:
+        return self.Items(self)
+
+
+@pytest.mark.parametrize('factory', [UserDict, _DerivedItemsDict])
+def test_case_fold_mapping_items_require_pairs_for_set_operations(
+    factory: Callable[[dict[str, str]], UserDict[str, str]],
+) -> None:
+    source = factory({'a': 'b'})
+
+    class Labels(CaseFoldMapping[str]):
+        @property
+        def casefolded(self) -> Mapping[str, str]:
+            return MappingProxy(source)
+
+    items = Labels().items()
+    assert 'ab' not in items
+    assert items & {'ab'} == {'ab'} & items == set()
+    assert items.isdisjoint(['ab', ['a', 'b'], 1, ('a',)])
+    assert items & [1, ('a',), ['a', 'b'], ('A', 'b')] == set()
+    assert not items >= {'ab'}
+    assert {'ab'} - items == {'ab'}
+    assert items ^ {'ab'} == {('a', 'b'), 'ab'}
+    assert ('A', 'b') in items
+    source['a'] = 'c'
+    assert items & {('a', 'b'), ('a', 'c')} == {('a', 'c')}
+
+
+def test_case_fold_mapping_items_xor_uses_stored_keys_and_members() -> None:
+    source = UserDict(strasse='value')
+
+    class Labels(CaseFoldMapping[str]):
+        @property
+        def casefolded(self) -> Mapping[str, str]:
+            return MappingProxy(source)
+
+    labels = Labels()
+    items = labels.items()
+    expected = {('strasse', 'value'), 'strasse'}
+    for other in (labels.keys(), CaseFoldSet(['Straße']), FrozenCaseFoldSet(['Straße'])):
+        assert items.isdisjoint(other)
+        assert items & other == set()
+        assert items - other == {('strasse', 'value')}
+        assert items | other == expected
+        assert items ^ other == expected
+        assert items.__rxor__(other) == expected
+
+
 @pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
 def test_case_fold_item_view_folds_membership_but_compares_raw_pairs(
-    factory: Callable[[dict[str, str]], CaseFoldDict[str] | FrozenCaseFoldDict[str]],
+    factory: Callable[[dict[str, str]], CaseFoldMapping[str]],
 ) -> None:
     items = factory({'Straße': 'value', 'a': 'b'}).items()
     assert ('STRASSE', 'value') in items
@@ -694,7 +884,7 @@ def test_case_fold_item_view_folds_membership_but_compares_raw_pairs(
 
 @pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
 def test_case_fold_key_view_results_keep_folded_membership(
-    factory: Callable[[dict[str, int]], CaseFoldDict[int] | FrozenCaseFoldDict[int]],
+    factory: Callable[[dict[str, int]], CaseFoldMapping[int]],
 ) -> None:
     keys = factory({'Straße': 1, 'EVEREST': 2}).keys()
     assert keys == CaseFoldSet(['STRASSE', 'Everest'])
@@ -706,10 +896,13 @@ def test_case_fold_key_view_results_keep_folded_membership(
     answers = [
         (keys | {'STRASSE', 'Celeste'}, {'strasse', 'everest', 'celeste'}),
         (keys | ['STRASSE', 'Celeste'], {'strasse', 'everest', 'celeste'}),
+        (['Straße', 'Celeste'] | keys, {'strasse', 'everest', 'celeste'}),
         (keys & {'STRASSE'}, {'strasse'}),
+        (['Straße'] & keys, {'strasse'}),
         (keys - {'STRASSE'}, {'everest'}),
         ({'STRASSE', 'Celeste'} - keys, {'celeste'}),
         (keys ^ {'STRASSE', 'Celeste'}, {'everest', 'celeste'}),
+        (['Straße', 'Celeste'] ^ keys, {'everest', 'celeste'}),
     ]
     for result, expected in answers:
         assert isinstance(result, CaseFoldSet)
@@ -752,7 +945,7 @@ def test_frozen_case_fold_set_and_frozenset_share_equality_and_hash() -> None:
 
 @pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
 def test_case_fold_keys_compare_with_native_sets_and_keys_views(
-    factory: Callable[[dict[str, int]], CaseFoldDict[int] | FrozenCaseFoldDict[int]],
+    factory: Callable[[dict[str, int]], CaseFoldMapping[int]],
 ) -> None:
     keys = factory({'STRASSE': 1}).keys()
     larger = FrozenCaseFoldDict(Strasse=1, Everest=2).keys()
@@ -780,7 +973,7 @@ def test_case_fold_keys_compare_with_native_sets_and_keys_views(
 
 @pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
 def test_case_fold_items_compare_with_native_views_and_sets(
-    factory: Callable[[dict[str, int]], CaseFoldDict[int] | FrozenCaseFoldDict[int]],
+    factory: Callable[[dict[str, int]], CaseFoldMapping[int]],
 ) -> None:
     items = factory({'STRASSE': 1}).items()
     pair = ('strasse', 1)
@@ -804,9 +997,7 @@ def test_case_fold_items_compare_with_native_views_and_sets(
 
 @pytest.mark.parametrize('factory', [CaseFoldDict, FrozenCaseFoldDict])
 def test_case_fold_items_comparison_preserves_unhashable_values(
-    factory: Callable[
-        [dict[str, list[int]]], CaseFoldDict[list[int]] | FrozenCaseFoldDict[list[int]]
-    ],
+    factory: Callable[[dict[str, list[int]]], CaseFoldMapping[list[int]]],
 ) -> None:
     items = factory({'STRASSE': [1]}).items()
     other = {'strasse': [1]}.items()

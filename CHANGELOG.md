@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Expose `CaseFoldMapping[VT]` as the abstract base of `CaseFoldDict` and `FrozenCaseFoldDict`. Custom mappings can implement `.casefolded` to inherit case-folded lookups and views.
+- Return the original object from `FrozenCaseFoldDict(source)` when the source is an exact `FrozenCaseFoldDict` and no keyword entries are supplied.
+- Accept `cls` as a keyword entry in `CaseFoldDict` and `FrozenCaseFoldDict`.
+- Improve type checking for `IdentityDict` keyword entries, `KeyedDict.pop()` defaults and set operations on CaseFold sets and keys views.
+
 ## 0.4.0 - 2026-12-09
 
 - Support free-threaded CPython 3.15 in the main interpreter.

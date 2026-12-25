@@ -1,8 +1,11 @@
-from collections.abc import ItemsView, Iterator, Sequence, Set as AbstractSet, ValuesView
-from typing import Any, assert_type
+# Fail if a call marked as invalid below becomes type-correct.
+# pyright: reportUnnecessaryTypeIgnoreComment=error
+from collections.abc import ItemsView, Iterator, Mapping, Sequence, Set as AbstractSet, ValuesView
+from typing import TYPE_CHECKING, Any, assert_type
 
 from collex import (
     CaseFoldDict,
+    CaseFoldMapping,
     CaseFoldSet,
     FrozenCaseFoldDict,
     FrozenCaseFoldSet,
@@ -14,6 +17,67 @@ from collex import (
     SequenceProxy,
     SetProxy,
 )
+
+
+def test_case_fold_mapping_interface() -> None:
+    def read(labels: CaseFoldMapping[int]) -> CaseFoldMapping[object]:
+        assert_type(labels['FIRST'], int)
+        assert_type(labels.get('FIRST'), int | None)
+        assert_type(labels.get('FIRST', 'missing'), int | str)
+        assert_type(labels.get('FIRST', default=0), int)
+        assert_type(labels.casefolded, Mapping[str, int])
+        assert_type(labels.keys() | {'FIRST'}, CaseFoldSet)
+        assert_type(labels.items() ^ labels.keys(), set[tuple[str, int] | str])
+        assert_type(labels.keys().mapping, Mapping[str, int])
+        assert_type(labels.items().mapping, Mapping[str, int])
+        assert_type(labels.values().mapping, Mapping[str, int])
+        assert_type(iter(labels.values()), Iterator[int])
+        if TYPE_CHECKING:
+            reversed(labels)  # pyright: ignore[reportCallIssue, reportArgumentType]
+            reversed(labels.keys())  # pyright: ignore[reportCallIssue, reportArgumentType]
+            reversed(labels.items())  # pyright: ignore[reportCallIssue, reportArgumentType]
+            reversed(labels.values())  # pyright: ignore[reportCallIssue, reportArgumentType]
+        return labels
+
+    for mapping in (CaseFoldDict(first=1), FrozenCaseFoldDict(first=1)):
+        read(mapping)
+        assert_type(reversed(mapping), Iterator[str])
+        assert_type(reversed(mapping.keys()), Iterator[str])
+        assert_type(reversed(mapping.items()), Iterator[tuple[str, int]])
+        assert_type(reversed(mapping.values()), Iterator[int])
+        assert_type(mapping.keys().mapping, MappingProxy[str, int])
+        assert_type(mapping.items().mapping, MappingProxy[str, int])
+        assert_type(mapping.values().mapping, MappingProxy[str, int])
+
+
+def test_case_fold_operators() -> None:
+    keys = CaseFoldDict(A=1).keys()
+    assert_type(['a'] | keys, CaseFoldSet)
+    assert_type(['a'] & keys, CaseFoldSet)
+    assert_type(['a'] ^ keys, CaseFoldSet)
+    assert_type(['a'] - keys, CaseFoldSet)
+    assert_type(keys & [1], CaseFoldSet)
+    assert_type(keys - [1], CaseFoldSet)
+    assert_type(CaseFoldSet() & {1}, CaseFoldSet)
+    assert_type(FrozenCaseFoldSet() - {1}, FrozenCaseFoldSet)
+    if TYPE_CHECKING:
+        _ = CaseFoldSet() | {1}  # pyright: ignore[reportOperatorIssue]
+        _ = FrozenCaseFoldSet() ^ {1}  # pyright: ignore[reportOperatorIssue]
+        _ = keys | [1]  # pyright: ignore[reportOperatorIssue]
+        _ = [1] ^ keys  # pyright: ignore[reportOperatorIssue]
+        _ = [1] - keys  # pyright: ignore[reportOperatorIssue]
+
+
+def test_identity_dict_constructor() -> None:
+    assert_type(IdentityDict(x=1), IdentityDict[str, int])
+    assert_type(IdentityDict({'x': 1}, y='a'), IdentityDict[str, int | str])
+    assert_type(IdentityDict([('x', 1)], y=2), IdentityDict[str, int])
+    assert_type(IdentityDict({1: 'x'}), IdentityDict[int, str])
+    if TYPE_CHECKING:
+        IdentityDict[int, int](x=1)  # pyright: ignore[reportCallIssue]
+        IdentityDict[int, int]({1: 2}, x=3)  # pyright: ignore[reportCallIssue]
+        IdentityDict[int, int]([(1, 2)], x=3)  # pyright: ignore[reportCallIssue]
+        IdentityDict[str, int](x='a')  # pyright: ignore[reportArgumentType]
 
 
 def test_type_inference() -> None:
@@ -62,6 +126,8 @@ def test_type_inference() -> None:
     assert_type(TaggedFrozenSet(['first']).intersection(['FIRST']), TaggedFrozenSet)
     assert_type(KeyedDict([1], key=str).values(), ValuesView[int])
     assert_type(KeyedDict([1], key=str).mapping, MappingProxy[str, int])
+    assert_type(KeyedDict([1], key=str).pop('1', default=False), int)
+    assert_type(KeyedDict([1], key=str).pop('1', 'missing'), int | str)
 
     sequence = SequenceProxy(sequence=[1, 2])
     assert_type(sequence[0], int)
