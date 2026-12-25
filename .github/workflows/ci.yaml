@@ -70,21 +70,27 @@ jobs:
           CIBW_TEST_REQUIRES: pytest
           CIBW_TEST_SOURCES: tests
           CIBW_TEST_COMMAND: python -m pytest -q tests
-      - name: Verify both CPython ABIs
+      - name: Verify both CPython ABIs per architecture
         shell: bash
         run: |
           shopt -s nullglob
-          gil_wheels=(wheelhouse/*-cp315-cp315-*.whl)
-          free_threaded_wheels=(wheelhouse/*-cp315-cp315t-*.whl)
-          test "${#gil_wheels[@]}" -eq 1
-          test "${#free_threaded_wheels[@]}" -eq 1
+          suffixes=('')
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            suffixes=(_x86_64 _arm64)
+          fi
+          for suffix in "${suffixes[@]}"; do
+            for abi in cp315 cp315t; do
+              wheels=(wheelhouse/*-cp315-"$abi"-*"$suffix".whl)
+              test "${#wheels[@]}" -eq 1
+            done
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-${{ env.WHEEL_RUNNER }}
           path: wheelhouse/*.whl
           if-no-files-found: error
 
-  # Keep both required check names visible on PRs. Only main builds release wheels for macOS.
+  # Cross-build until GitHub's macOS ARM64 runner capacity recovers (actions/runner-images#15291).
   wheels-macos-intel:
     name: Wheels (macos-15-intel)
     if: github.ref == 'refs/heads/main'
@@ -92,15 +98,8 @@ jobs:
     timeout-minutes: 30
     env:
       WHEEL_RUNNER: *macos-intel
-    steps: *wheel-steps
-
-  wheels-macos-arm64:
-    name: Wheels (macos-15)
-    if: github.ref == 'refs/heads/main'
-    runs-on: &macos-arm64 macos-15
-    timeout-minutes: 30
-    env:
-      WHEEL_RUNNER: *macos-arm64
+      CIBW_ARCHS_MACOS: 'x86_64 arm64'
+      CIBW_TEST_SKIP: '*-macosx_arm64'
     steps: *wheel-steps
 
   native-checks:
@@ -133,14 +132,14 @@ jobs:
             --output "$RUNNER_TEMP/cpython.tar.gz"
           bash tools/check-native.sh "$RUNNER_TEMP/cpython.tar.gz" "$RUNNER_TEMP/collex-native" "$CONFIGURE_FLAG"
 
-  release:
-    name: Create GitHub release
+  prepare-release:
+    name: Select release artifacts
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
       actions: read
-      contents: write
+      contents: read
     outputs:
       ci-run-id: ${{ steps.ci.outputs.run-id }}
     steps:
@@ -166,13 +165,60 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: bash tools/wait-release-ci.sh
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+
+  # Keep the required check name on PRs. Test the actual release wheels on Apple silicon.
+  wheels-macos-arm64:
+    name: Wheels (macos-15)
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: prepare-release
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: '0.13.7'
+          enable-cache: false
+      - &download-distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ steps.ci.outputs.run-id }}
+          run-id: ${{ needs.prepare-release.outputs.ci-run-id }}
           pattern: dist-*
           merge-multiple: true
           path: dist
+      - name: Test both ARM64 wheels natively
+        shell: bash
+        run: |
+          test "$(uname -m)" = arm64
+          shopt -s nullglob
+          version=$(cat .python-version)
+          for suffix in '' t; do
+            wheels=(dist/*-cp315-cp315"$suffix"-macosx_*_arm64.whl)
+            test "${#wheels[@]}" -eq 1
+            uv run --no-project --isolated --python "$version$suffix" \
+              --with "./${wheels[0]}" --with pytest python -m pytest -q tests
+          done
+
+  release:
+    name: Create GitHub release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [prepare-release, wheels-macos-arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *download-distributions
       - name: Publish distributions
         env:
           GH_REPO: ${{ github.repository }}
@@ -196,7 +242,7 @@ jobs:
   pypi:
     name: Publish to PyPI
     if: startsWith(github.ref, 'refs/tags/') && vars.PUBLISH_TO_PYPI == 'true'
-    needs: release
+    needs: [prepare-release, release]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: pypi
@@ -204,11 +250,5 @@ jobs:
       actions: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.release.outputs.ci-run-id }}
-          pattern: dist-*
-          merge-multiple: true
-          path: dist
+      - *download-distributions
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
