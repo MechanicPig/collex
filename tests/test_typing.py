@@ -1,5 +1,6 @@
 # Fail if a call marked as invalid below becomes type-correct.
 # pyright: reportUnnecessaryTypeIgnoreComment=error
+import sys
 from collections.abc import ItemsView, Iterator, Mapping, Sequence, Set as AbstractSet, ValuesView
 from typing import TYPE_CHECKING, Any, assert_type
 
@@ -7,7 +8,6 @@ from collex import (
     CaseFoldDict,
     CaseFoldMapping,
     CaseFoldSet,
-    FrozenCaseFoldDict,
     FrozenCaseFoldSet,
     IdentityDict,
     IdentitySet,
@@ -17,6 +17,17 @@ from collex import (
     SequenceProxy,
     SetProxy,
 )
+
+if sys.version_info >= (3, 15):
+    from builtins import frozendict
+
+    from collex import FrozenCaseFoldDict
+elif TYPE_CHECKING:
+    import collex
+    import collex.casefold
+
+    _ = collex.FrozenCaseFoldDict  # pyright: ignore[reportAttributeAccessIssue]
+    _ = collex.casefold.FrozenCaseFoldDict  # pyright: ignore[reportAttributeAccessIssue]
 
 
 def test_case_fold_mapping_interface() -> None:
@@ -39,7 +50,11 @@ def test_case_fold_mapping_interface() -> None:
             reversed(labels.values())  # pyright: ignore[reportCallIssue, reportArgumentType]
         return labels
 
-    for mapping in (CaseFoldDict(first=1), FrozenCaseFoldDict(first=1)):
+    if sys.version_info >= (3, 15):
+        mappings = (CaseFoldDict(first=1), FrozenCaseFoldDict(first=1))
+    else:
+        mappings = (CaseFoldDict(first=1),)
+    for mapping in mappings:
         read(mapping)
         assert_type(reversed(mapping), Iterator[str])
         assert_type(reversed(mapping.keys()), Iterator[str])
@@ -104,12 +119,9 @@ def test_type_inference() -> None:
     items: ItemsView[str, int] = CaseFoldDict({'first': 1}).items()
     assert ('first', 1) in items
     assert_type(CaseFoldDict(first=1)['FIRST'], int)
-    assert_type(FrozenCaseFoldDict(first=1).get('FIRST', 'missing'), int | str)
     assert_type(CaseFoldDict(first=1).casefolded, MappingProxy[str, int])
-    assert_type(FrozenCaseFoldDict(first=1).casefolded, frozendict[str, int])
     assert_type(CaseFoldSet(['first']).casefolded, SetProxy[str])
     assert_type(FrozenCaseFoldSet(['first']).casefolded, frozenset[str])
-    assert_type(FrozenCaseFoldDict({'first': 1}).keys() | {'FIRST'}, CaseFoldSet)
     nullable: CaseFoldDict[int | None] = CaseFoldDict()
     assert_type(nullable.setdefault('missing'), int | None)
     assert_type(CaseFoldDict(a=1).setdefault('missing', 2), int)
@@ -177,18 +189,11 @@ def test_mapping_factories_and_unions() -> None:
     class NamedCaseFoldDict(CaseFoldDict[int]):
         pass
 
-    class NamedFrozenCaseFoldDict(FrozenCaseFoldDict[int]):
-        pass
-
     assert_type(NamedOrderedDict(a=1) | {'b': 2}, NamedOrderedDict)
     ordered = OrderedDict({'a': 1})
     assert_type(ordered | {'b': 'value'}, OrderedDict[str, int | str])
     assert_type(ordered.__ror__({'b': 'value'}), OrderedDict[str, int | str])
-    frozen = frozendict.fromkeys('b', 'value')
-    assert_type(ordered | frozen, OrderedDict[str, int | str])
-    assert_type(ordered.__ror__(frozen), OrderedDict[str, int | str])
     assert type({'b': 'value'} | ordered) is OrderedDict
-    assert type(frozen | ordered) is frozendict
     assert_type(OrderedDict(a=1).pop(key='a', default='missing'), int | str)
     assert_type(OrderedDict(a=1).setdefault(key='b', default=2), int)
     nullable: OrderedDict[str, int | None] = OrderedDict()
@@ -208,14 +213,32 @@ def test_mapping_factories_and_unions() -> None:
     assert_type(CaseFoldDict.fromkeys(['A'], 1), CaseFoldDict[int])
     assert_type(CaseFoldDict.fromkeys(['A']), CaseFoldDict[None])
     assert_type(CaseFoldDict[int].fromkeys(['A'], 'value'), CaseFoldDict[str])
-    assert_type(FrozenCaseFoldDict.fromkeys(['A'], 1), FrozenCaseFoldDict[int])
-    assert_type(FrozenCaseFoldDict.fromkeys(['A'], None), FrozenCaseFoldDict[None])
-    assert_type(FrozenCaseFoldDict[int].fromkeys(['A'], 'value'), FrozenCaseFoldDict[str])
     assert_type(CaseFoldDict(a=1) | {'b': 'value'}, CaseFoldDict[int | str])
     assert_type({'b': 'value'} | CaseFoldDict(a=1), CaseFoldDict[int | str])
-    assert_type(FrozenCaseFoldDict(a=1) | {'b': 'value'}, FrozenCaseFoldDict[int | str])
-    assert_type({'b': 'value'} | FrozenCaseFoldDict(a=1), FrozenCaseFoldDict[int | str])
     assert_type(NamedCaseFoldDict(a=1) | {'b': 2}, NamedCaseFoldDict)
-    assert_type({'b': 2} | NamedFrozenCaseFoldDict(a=1), NamedFrozenCaseFoldDict)
     assert_type(CaseFoldDict(a=1).items().mapping['A'], int)
-    assert_type(reversed(FrozenCaseFoldDict(a=1).items()), Iterator[tuple[str, int]])
+
+
+if sys.version_info >= (3, 15):
+
+    def test_frozen_mapping_types() -> None:
+        class NamedFrozenCaseFoldDict(FrozenCaseFoldDict[int]):
+            pass
+
+        ordered = OrderedDict({'a': 1})
+        frozen = frozendict.fromkeys('b', 'value')
+        assert_type(ordered | frozen, OrderedDict[str, int | str])
+        assert_type(ordered.__ror__(frozen), OrderedDict[str, int | str])
+        assert type(frozen | ordered) is frozendict
+        assert_type(IdentityDict(a=1) | frozen, IdentityDict[str, int | str])
+
+        assert_type(FrozenCaseFoldDict(first=1).get('FIRST', 'missing'), int | str)
+        assert_type(FrozenCaseFoldDict(first=1).casefolded, frozendict[str, int])
+        assert_type(FrozenCaseFoldDict({'first': 1}).keys() | {'FIRST'}, CaseFoldSet)
+        assert_type(FrozenCaseFoldDict.fromkeys(['A'], 1), FrozenCaseFoldDict[int])
+        assert_type(FrozenCaseFoldDict.fromkeys(['A'], None), FrozenCaseFoldDict[None])
+        assert_type(FrozenCaseFoldDict[int].fromkeys(['A'], 'value'), FrozenCaseFoldDict[str])
+        assert_type(FrozenCaseFoldDict(a=1) | {'b': 'value'}, FrozenCaseFoldDict[int | str])
+        assert_type({'b': 'value'} | FrozenCaseFoldDict(a=1), FrozenCaseFoldDict[int | str])
+        assert_type({'b': 2} | NamedFrozenCaseFoldDict(a=1), NamedFrozenCaseFoldDict)
+        assert_type(reversed(FrozenCaseFoldDict(a=1).items()), Iterator[tuple[str, int]])

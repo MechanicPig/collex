@@ -29,7 +29,7 @@ setup(
         Extension(
             'collex._ordered',
             ['src/collex/ordered.c'],
-            depends=['src/collex/ordered.h', 'src/collex/iteritems.h'],
+            depends=['src/collex/compat.h', 'src/collex/ordered.h', 'src/collex/iteritems.h'],
         ),
         Extension(
             'collex.identity._identity',
@@ -39,6 +39,7 @@ setup(
                 'src/collex/identity/set.c',
             ],
             depends=[
+                'src/collex/compat.h',
                 'src/collex/identity/dict.h',
                 'src/collex/identity/set.h',
                 'src/collex/iteritems.h',

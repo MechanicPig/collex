@@ -8,8 +8,13 @@ version = "0.5.0"
 description = "Collection types and utilities for Python"
 readme = "README.md"
 license-files = ["LICENSE.cpython"]
-requires-python = ">=3.15,<3.16"
-classifiers = ["Programming Language :: Python :: Implementation :: CPython"]
+requires-python = ">=3.14,<3.16"
+classifiers = [
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: Free Threading",
+    "Programming Language :: Python :: Implementation :: CPython",
+]
 
 [project.urls]
 Repository = "https://github.com/MechanicPig/collex"
@@ -30,7 +35,7 @@ markers = [
 
 [tool.ruff]
 line-length = 100
-target-version = "py315"
+target-version = "py314"
 extend-exclude = [".collex"]
 
 [tool.ruff.lint]

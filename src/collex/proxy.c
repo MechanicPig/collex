@@ -92,8 +92,12 @@ proxy_alloc(PyTypeObject *type, PyObject *object)
 static PyObject *
 sequenceproxy_new_impl(PyTypeObject *type, PyObject *sequence)
 {
+    int is_sequence = PySequence_Check(sequence);
+#if PY_VERSION_HEX >= 0x030f0000
     /* PySequence_Check excludes dict subclasses, but not frozendict subclasses. */
-    if (!PySequence_Check(sequence) || PyFrozenDict_Check(sequence)) {
+    is_sequence = is_sequence && !PyFrozenDict_Check(sequence);
+#endif
+    if (!is_sequence) {
         return PyErr_Format(PyExc_TypeError, "SequenceProxy() argument must be a sequence, not %s",
                             Py_TYPE(sequence)->tp_name);
     }

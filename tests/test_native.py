@@ -1,5 +1,7 @@
 import gc
 import pickle
+import subprocess
+import sys
 import weakref
 from collections.abc import (
     Callable,
@@ -22,7 +24,6 @@ import pytest
 
 from collex import (
     CaseFoldDict,
-    FrozenCaseFoldDict,
     FrozenCaseFoldSet,
     IdentityDict,
     IdentitySet,
@@ -32,6 +33,19 @@ from collex import (
     SequenceProxy,
     SetProxy,
 )
+
+if sys.version_info >= (3, 15):
+    from builtins import frozendict
+
+    from collex import FrozenCaseFoldDict
+
+    type _Frozen = FrozenCaseFoldSet | FrozenCaseFoldDict[int]
+    FROZEN_CASES = [(FrozenCaseFoldSet(['a']), ['b']), (FrozenCaseFoldDict(a=1), {'b': 2})]
+    NATIVE_DICTS = [{0: 1}, frozendict.fromkeys((0,), 1), type('D', (dict,), {})()]
+else:
+    type _Frozen = FrozenCaseFoldSet
+    FROZEN_CASES = [(FrozenCaseFoldSet(['a']), ['b'])]
+    NATIVE_DICTS = [{0: 1}, type('D', (dict,), {})()]
 
 
 def test_ordered_dict_relative_order() -> None:
@@ -453,6 +467,45 @@ def test_ordered_index_tracks_unicode_conversion_and_compaction() -> None:
     assert dict(dict.items(mapping)) == {'0': 0, '2': 2, '3': 3, **{i: i for i in range(11, 100)}}
 
 
+def test_ordered_lookup_allows_value_update_during_equality() -> None:
+    class Query:
+        def __hash__(self) -> int:
+            return hash('anchor')
+
+        def __eq__(self, other: object) -> bool:
+            mapping['anchor'] = 3
+            return other == 'anchor'
+
+    mapping: OrderedDict[object, int] = OrderedDict(anchor=1, next=2)
+    assert mapping.peek_after(Query()) == 'next'
+    assert list(mapping.items()) == [('anchor', 3), ('next', 2)]
+
+
+@pytest.mark.implementation
+def test_ordered_deletions_notify_dict_watchers() -> None:
+    testcapi = pytest.importorskip('_testcapi')
+    mapping = OrderedDict(a=1, b=2, c=3, d=4)
+    watcher = testcapi.add_dict_watcher(0)  # Record events in order.
+    try:
+        testcapi.watch_dict(watcher, mapping)
+        try:
+            mapping.rename_key('a', 'alpha')
+            del mapping['b']
+            assert mapping.pop('c') == 3
+            assert mapping.popitem(last=False) == ('alpha', 1)
+            assert testcapi.get_dict_watcher_events() == [
+                'new:alpha:1',
+                'del:a',
+                'del:b',
+                'del:c',
+                'del:alpha',
+            ]
+        finally:
+            testcapi.unwatch_dict(watcher, mapping)
+    finally:
+        testcapi.clear_dict_watcher(watcher)
+
+
 @pytest.mark.parametrize('populated', [False, True])
 @pytest.mark.parametrize('collision', [False, True])
 @pytest.mark.parametrize(
@@ -655,16 +708,43 @@ def test_ordered_popitem_uses_stored_hash(last: bool) -> None:
 @pytest.mark.parametrize('last', [False, True])
 def test_ordered_popitem_preserves_mapping_when_tuple_allocation_fails(last: bool) -> None:
     testcapi = pytest.importorskip('_testcapi')
-    call_with_nomemory = getattr(testcapi, 'call_with_nomemory', None)
-    if call_with_nomemory is None:
-        pytest.skip('CPython allocation failure hook is unavailable')
+    if hasattr(testcapi, 'call_with_nomemory'):
+        _check_popitem_allocation_failure(last)
+    else:
+        # 3.14's allocation hook affects the entire process, including other threads.
+        subprocess.run(
+            [
+                sys.executable,
+                '-c',
+                'import runpy, sys; runpy.run_path(sys.argv[1])'
+                '["_check_popitem_allocation_failure"](sys.argv[2] == "True")',
+                __file__,
+                str(last),
+            ],
+            check=True,
+            timeout=30,
+        )
 
+
+def _check_popitem_allocation_failure(last: bool) -> None:
+    testcapi = pytest.importorskip('_testcapi')
+    call_with_nomemory = getattr(testcapi, 'call_with_nomemory', None)
+    OrderedDict(a=1).popitem(last)  # Initialize the keyword parser before fault injection.
     mapping = OrderedDict(a=1, b=2)
     popitem = mapping.popitem
     iterator = iter(mapping)
     with pytest.raises(MemoryError):
         gc.collect()  # Clear the tuple freelist before enabling the allocation hook.
-        call_with_nomemory(0, 0, popitem, last)
+        if call_with_nomemory is not None:
+            call_with_nomemory(0, 0, popitem, last)
+        else:
+            # Reuse a constant argument tuple so the call doesn't replenish
+            # the two-element tuple freelist. Fail just the next allocation.
+            testcapi.set_nomemory(*(0, 1))
+            try:
+                popitem(last)
+            finally:
+                testcapi.remove_mem_hooks()
 
     assert list(iterator) == ['a', 'b']
     assert list(mapping.items()) == list(dict.items(mapping)) == [('a', 1), ('b', 2)]
@@ -1040,37 +1120,37 @@ def test_casefold_dictionary_views_are_live() -> None:
     assert 'SECOND' not in getattr(mapping.casefolded.values(), 'mapping')
     assert mapping.popitem() == ('second', 5)
 
-    snapshot = FrozenCaseFoldDict(mapping)
-    mapping['strasse'] = 6
-    assert ('STRASSE', 4) in snapshot.items()
-    assert getattr(snapshot.keys(), 'mapping')['STRASSE'] == 4
-    assert snapshot.values().mapping['STRASSE'] == 4
+    if sys.version_info >= (3, 15):
+        snapshot = FrozenCaseFoldDict(mapping)
+        mapping['strasse'] = 6
+        assert ('STRASSE', 4) in snapshot.items()
+        assert getattr(snapshot.keys(), 'mapping')['STRASSE'] == 4
+        assert snapshot.values().mapping['STRASSE'] == 4
 
 
-def test_frozen_casefold_dictionary_stays_read_only_and_supports_copy_and_pickle() -> None:
-    value = [1]
-    snapshot = FrozenCaseFoldDict({'Straße': value})
-    assert not hasattr(snapshot, '__setitem__')
-    assert repr(FrozenCaseFoldDict()) == 'FrozenCaseFoldDict()'
-    assert repr(snapshot) == "FrozenCaseFoldDict({'strasse': [1]})"
+if sys.version_info >= (3, 15):
 
-    setattr(snapshot, 'label', 'example')
-    copied = copy(snapshot)
-    assert copied is not snapshot
-    assert copied['STRASSE'] is value
-    assert getattr(copied, 'label') == 'example'
-    restored = pickle.loads(pickle.dumps(snapshot))
-    assert isinstance(restored, FrozenCaseFoldDict)
-    assert restored['STRASSE'] == value
-    assert getattr(restored, 'label') == 'example'
+    def test_frozen_casefold_dictionary_stays_read_only_and_supports_copy_and_pickle() -> None:
+        value = [1]
+        snapshot = FrozenCaseFoldDict({'Straße': value})
+        assert not hasattr(snapshot, '__setitem__')
+        assert repr(FrozenCaseFoldDict()) == 'FrozenCaseFoldDict()'
+        assert repr(snapshot) == "FrozenCaseFoldDict({'strasse': [1]})"
+
+        setattr(snapshot, 'label', 'example')
+        copied = copy(snapshot)
+        assert copied is not snapshot
+        assert copied['STRASSE'] is value
+        assert getattr(copied, 'label') == 'example'
+        restored = pickle.loads(pickle.dumps(snapshot))
+        assert isinstance(restored, FrozenCaseFoldDict)
+        assert restored['STRASSE'] == value
+        assert getattr(restored, 'label') == 'example'
 
 
-@pytest.mark.parametrize(
-    ('container', 'source'),
-    [(FrozenCaseFoldSet(['a']), ['b']), (FrozenCaseFoldDict(a=1), {'b': 2})],
-)
+@pytest.mark.parametrize(('container', 'source'), FROZEN_CASES)
 def test_frozen_casefold_storage_cannot_be_reinitialized(
-    container: FrozenCaseFoldSet | FrozenCaseFoldDict[int], source: object
+    container: _Frozen, source: object
 ) -> None:
     backing = container.casefolded
     original_hash = hash(container)
@@ -1223,7 +1303,7 @@ def test_sequence_proxy_matches_sequence_patterns() -> None:
             pytest.fail('SequenceProxy did not match a sequence pattern')
 
 
-@pytest.mark.parametrize('source', [{0: 1}, frozendict.fromkeys((0,), 1), type('D', (dict,), {})()])
+@pytest.mark.parametrize('source', NATIVE_DICTS)
 def test_sequence_proxy_rejects_native_dicts(source: object) -> None:
     with pytest.raises(TypeError) as error:
         SequenceProxy(cast(Sequence[int], source))
@@ -1232,13 +1312,15 @@ def test_sequence_proxy_rejects_native_dicts(source: object) -> None:
     )
 
 
-def test_sequence_proxy_rejects_frozendict_subclass_with_getitem() -> None:
-    class Frozen(frozendict[int, int]):
-        def __getitem__(self, key: int, /) -> int:
-            return super().__getitem__(key)
+if sys.version_info >= (3, 15):
 
-    with pytest.raises(TypeError, match='argument must be a sequence, not Frozen'):
-        SequenceProxy(cast(Sequence[int], Frozen({0: 1})))
+    def test_sequence_proxy_rejects_frozendict_subclass_with_getitem() -> None:
+        class Frozen(frozendict[int, int]):
+            def __getitem__(self, key: int, /) -> int:
+                return super().__getitem__(key)
+
+        with pytest.raises(TypeError, match='argument must be a sequence, not Frozen'):
+            SequenceProxy(cast(Sequence[int], Frozen({0: 1})))
 
 
 @pytest.mark.parametrize('source', [0, object(), iter([])])

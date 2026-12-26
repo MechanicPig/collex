@@ -2,9 +2,9 @@
 
 This document describes maintenance constraints for the current native implementation. The public guarantees are described in [Public API and complexity](api.md).
 
-The extensions target CPython 3.15 in standard and free-threaded builds. All use multi-phase initialization. The identity and proxy modules use heap types with interpreter-local module state. CPython type tokens identify compatible identity and proxy layouts during binary dispatch. The ordered module uses static types and explicitly rejects imports in subinterpreters that enforce extension compatibility checks.
+The extensions target CPython 3.14 and 3.15 in standard and free-threaded builds. All use multi-phase initialization. The identity and proxy modules use heap types with interpreter-local module state. CPython type tokens identify compatible identity and proxy layouts during binary dispatch. The ordered module uses static types and explicitly rejects imports in subinterpreters that enforce extension compatibility checks.
 
-The identity containers own their layouts and do not share storage with `dict` or `set`. `OrderedDict` uses CPython's dictionary layout and exported known-hash dictionary functions. The private `ordered.h` adapter uses the internal dict header for the CPython minor version supported by the branch. These interfaces fall outside the stable ABI, so the package metadata limits the source build to the same minor version as its wheels. Follow CPython's branch model when maintaining support for multiple minor versions.
+The identity containers own their layouts and do not share storage with `dict` or `set`. `OrderedDict` uses CPython's dictionary layout and exported known-hash dictionary functions. The private `ordered.h` adapter uses the dict layout supplied by the active interpreter's headers. The extensions depend on APIs outside the stable ABI. An installed wheel must match both the CPython minor version and the GIL configuration.
 
 Container storage uses CPython critical sections. Operations that borrow from two native owners lock both. For an identity keys view, the lock belongs to the underlying mapping. Iterators take a strong reference to their owner before locking both the iterator and the mapping or set. Critical sections can suspend at callbacks, so hold strong references across callbacks and recheck versions before reusing borrowed storage. GC traversal follows CPython's traversal protocol for heap types.
 
@@ -23,6 +23,14 @@ Returned symmetric differences between native identity operands allocate the res
 `IdentityDict` and `OrderedDict` item iterators own a result tuple. An iterator recycles that tuple only while it holds the sole reference. It publishes both new items, clears the cached hash, and restores GC tracking before releasing either old item, whose finalizer can reenter the iterator. `iteritems.h` uses CPython's private tuple helpers and the exported GC tracking function.
 
 ## Maintaining the C extensions
+
+### Python version support
+
+Keep the supported CPython versions together on `main` and ship one source distribution per collex release. A maintenance branch can serve an older collex release line if it needs separate fixes. Isolate Python-level compatibility in `_compat.py` and use version guards for public features that require a newer built-in. On 3.14 the package omits `FrozenCaseFoldDict` because its storage type, `frozendict`, first appears in 3.15.
+
+`compat.h` selects the dictionary checks and argument parsers. The 3.14 keyword parser needs a static descriptor because CPython initializes and retains its keyword tuple. `iteritems.h` uses the available tuple constructor, which consumes both owned references even on failure. `ordered.h` adapts watcher notification and known-hash deletion. CPython 3.14 exports the deletion function that enters a critical section, while 3.15 also exports its lock-held variant.
+
+When adding a minor version, check the dict, view and tuple layouts and verify that the extension actually imports on both ABIs. A declaration in an internal header does not guarantee that the runtime exports the symbol. Linux CI builds wheels from the source distribution on each pinned CPython version and runs the same wheels on both the build version and its initial `.0` release. Update the C version guard, package metadata, type checks, CI build and release matrix, and support documentation together.
 
 ### Function naming
 
@@ -45,4 +53,4 @@ Tests marked `implementation` cover current fast paths, storage choices, or the 
 
 When changing a strategy, update the tests for the affected path and continue to verify the applicable performance and safety properties. Public behavior tests still apply. Review any proposed change to documented or intentionally supported observable behavior on its own merits.
 
-On Linux, pass a CPython source archive for the version in `.python-version` and a build directory to `bash tools/check-native.sh`. The script builds a debug interpreter and runs the suite against both ordinary and ASan/UBSan-instrumented extension builds. The sanitizer run uses the system allocator and checks memory accesses and undefined behavior. Leak detection is disabled for that run. Pass `--disable-gil` as the third argument and use a separate build directory for the free-threaded debug run with CPython's required mimalloc allocator.
+On Linux, pass a source archive for either supported CPython version and a fresh build directory to `bash tools/check-native.sh`. Use a distinct directory per minor version and ABI because the script reuses an existing interpreter. The script builds a debug interpreter and runs the suite against both ordinary and ASan/UBSan-instrumented extension builds. The sanitizer run uses the system allocator and checks memory accesses and undefined behavior. Leak detection is disabled for that run. Pass `--disable-gil` as the third argument and use a separate build directory for the free-threaded debug run with CPython's required mimalloc allocator.

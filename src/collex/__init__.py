@@ -1,9 +1,10 @@
+import sys as _sys
+
 from ._ordered import OrderedDict as OrderedDict  # pyright: ignore[reportMissingModuleSource]
 from .casefold import (
     CaseFoldDict as CaseFoldDict,
     CaseFoldMapping as CaseFoldMapping,
     CaseFoldSet as CaseFoldSet,
-    FrozenCaseFoldDict as FrozenCaseFoldDict,
     FrozenCaseFoldSet as FrozenCaseFoldSet,
 )
 from .identity import IdentityDict as IdentityDict, IdentitySet as IdentitySet
@@ -13,3 +14,6 @@ from .proxy import (
     SequenceProxy as SequenceProxy,
     SetProxy as SetProxy,
 )
+
+if _sys.version_info >= (3, 15):
+    from .casefold import FrozenCaseFoldDict as FrozenCaseFoldDict

@@ -6,12 +6,23 @@
 #include "internal/pycore_tuple.h"
 #undef Py_BUILD_CORE
 
+static inline PyObject *
+itemsiter_pair_steal(PyObject *key, PyObject *value)
+{
+#if PY_MINOR_VERSION == 14
+    PyObject *pair[] = {key, value};
+    return _PyTuple_FromArraySteal(pair, 2);
+#else
+    return _PyTuple_FromPairSteal(key, value);
+#endif
+}
+
 /* Consume key and value. The iterator owns cached, even between next() calls. */
 static inline PyObject *
 itemsiter_result(PyObject *cached, PyObject *key, PyObject *value)
 {
     if (!_PyObject_IsUniquelyReferenced(cached)) {
-        return _PyTuple_FromPairSteal(key, value);
+        return itemsiter_pair_steal(key, value);
     }
 
     Py_INCREF(cached);

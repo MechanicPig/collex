@@ -1,4 +1,5 @@
 #include "dict.h"
+#include "../compat.h"
 #include "set.h"
 #include <stddef.h>
 #include <string.h>
@@ -754,7 +755,7 @@ static PyObject *
 iddict_get(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *key, *fallback = Py_None;
-    if (!PyArg_ParseArray(args, nargs, "O|O:get", &key, &fallback)) {
+    if (!collex_parse_args(args, nargs, "O|O:get", &key, &fallback)) {
         return NULL;
     }
     if (iddict_check_exact((PyObject *)self)) {
@@ -773,7 +774,7 @@ static PyObject *
 iddict_setdefault_lock_held(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *key, *fallback = Py_None;
-    if (!PyArg_ParseArray(args, nargs, "O|O:setdefault", &key, &fallback)) {
+    if (!collex_parse_args(args, nargs, "O|O:setdefault", &key, &fallback)) {
         return NULL;
     }
     if (iddict_check_exact((PyObject *)self)) {
@@ -816,7 +817,7 @@ static PyObject *
 iddict_pop_lock_held(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *key, *fallback = NULL;
-    if (!PyArg_ParseArray(args, nargs, "O|O:pop", &key, &fallback)) {
+    if (!collex_parse_args(args, nargs, "O|O:pop", &key, &fallback)) {
         return NULL;
     }
     if (iddict_check_exact((PyObject *)self)) {
@@ -966,7 +967,7 @@ static PyObject *
 iddict_fromkeys(PyObject *type, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *keys, *value = Py_None;
-    if (!PyArg_ParseArray(args, nargs, "O|O:fromkeys", &keys, &value)) {
+    if (!collex_parse_args(args, nargs, "O|O:fromkeys", &keys, &value)) {
         return NULL;
     }
     PyObject *result = PyObject_CallNoArgs(type);
@@ -1153,7 +1154,7 @@ iddict_or(PyObject *left, PyObject *right)
 {
     /* The binary slot also runs for reflected calls with the native dict first. */
     if (!iddict_check(left) ||
-        !(iddict_check(right) || PyAnyDict_Check(right))) {
+        !(iddict_check(right) || collex_anydict_check(right))) {
         Py_RETURN_NOTIMPLEMENTED;
     }
     PyObject *result = iddict_copy(left, NULL);

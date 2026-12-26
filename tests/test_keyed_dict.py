@@ -1,6 +1,7 @@
 """Derived-key invariants with ordinary mapping writes."""
 
 import pickle
+import sys
 from collections import UserDict
 from collections.abc import Mapping, MutableMapping
 from copy import copy, deepcopy
@@ -10,12 +11,16 @@ import pytest
 
 from collex import (
     CaseFoldDict,
-    FrozenCaseFoldDict,
     IdentityDict,
     KeyedDict,
     KeyedOrderedDict,
     MappingProxy,
 )
+
+if sys.version_info >= (3, 15):
+    from builtins import frozendict
+
+    from collex import FrozenCaseFoldDict
 
 type _Item = tuple[str, int]
 
@@ -186,9 +191,12 @@ def test_mapping_equality_respects_the_other_mappings_comparison() -> None:
             IdentityDict([([], key)]),
         ):
             assert values != other and other != values
-        for other in (CaseFoldDict(A=key), FrozenCaseFoldDict(A=key)):
-            assert values == other and other == values
-        assert values == frozendict.fromkeys('a', key)
+        folded = CaseFoldDict(A=key)
+        assert values == folded and folded == values
+        if sys.version_info >= (3, 15):
+            frozen = FrozenCaseFoldDict(A=key)
+            assert values == frozen and frozen == values
+            assert values == frozendict.fromkeys('a', key)
 
 
 def test_adddefault_returns_existing_value_or_inserts_and_returns_new_value() -> None:

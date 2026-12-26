@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # The newer supported interpreter is pinned in .python-version.
+  PYTHON_314: '3.14.10'
+
 concurrency:
   group: collex-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
@@ -30,16 +34,27 @@ jobs:
       - run: uv sync --frozen
       - run: uv run --no-sync ruff check src tests setup.py
       - run: uv run --no-sync ruff format --check src tests setup.py
-      - run: uv run --no-sync pyright --warnings
+      - run: uv run --no-sync pyright --warnings --pythonversion 3.14
+      - run: uv run --no-sync pyright --warnings --pythonversion 3.15
       - run: uv build --sdist
-      - name: Test installation from the source distribution
+      - name: Test wheels from the source distribution across patch releases
         run: |
+          shopt -s nullglob
           archives=(dist/*.tar.gz)
           test "${#archives[@]}" -eq 1
-          version=$(cat .python-version)
-          for python in "$version" "${version}t"; do
-            uv run --no-project --isolated --python "$python" \
-              --with "./${archives[0]}" --with pytest python -m pytest -q tests
+          for version in "$PYTHON_314" "$(cat .python-version)"; do
+            minor=${version%.*}
+            for suffix in '' t; do
+              out="$RUNNER_TEMP/collex-$version$suffix"
+              uv build --wheel --python "$version$suffix" --out-dir "$out" "${archives[0]}"
+              wheels=("$out"/*.whl)
+              test "${#wheels[@]}" -eq 1
+              # Internal APIs in newer headers may be missing from the first runtime.
+              for python in "$version$suffix" "$minor.0$suffix"; do
+                uv run --no-project --isolated --python "$python" \
+                  --with "${wheels[0]}" --with pytest python -m pytest -q tests
+              done
+            done
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -64,13 +79,13 @@ jobs:
           persist-credentials: false
       - uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e # v4.3.5
         env:
-          CIBW_BUILD: 'cp315-* cp315t-*'
+          CIBW_BUILD: 'cp314-* cp314t-* cp315-* cp315t-*'
           CIBW_SKIP: '*-musllinux_*'
           CIBW_ARCHS: native
           CIBW_TEST_REQUIRES: pytest
           CIBW_TEST_SOURCES: tests
           CIBW_TEST_COMMAND: python -m pytest -q tests
-      - name: Verify both CPython ABIs per architecture
+      - name: Verify both ABIs for each CPython version and architecture
         shell: bash
         run: |
           shopt -s nullglob
@@ -79,9 +94,11 @@ jobs:
             suffixes=(_x86_64 _arm64)
           fi
           for suffix in "${suffixes[@]}"; do
-            for abi in cp315 cp315t; do
-              wheels=(wheelhouse/*-cp315-"$abi"-*"$suffix".whl)
-              test "${#wheels[@]}" -eq 1
+            for tag in cp314 cp315; do
+              for abi in "$tag" "${tag}t"; do
+                wheels=(wheelhouse/*-"$tag"-"$abi"-*"$suffix".whl)
+                test "${#wheels[@]}" -eq 1
+              done
             done
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -106,7 +123,7 @@ jobs:
     name: CPython native checks (${{ matrix.runtime }})
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -127,10 +144,12 @@ jobs:
         env:
           CONFIGURE_FLAG: ${{ matrix.configure-flag }}
         run: |
-          version=$(cat .python-version)
-          curl --fail --retry 3 --location "https://codeload.github.com/python/cpython/tar.gz/refs/tags/v$version" \
-            --output "$RUNNER_TEMP/cpython.tar.gz"
-          bash tools/check-native.sh "$RUNNER_TEMP/cpython.tar.gz" "$RUNNER_TEMP/collex-native" "$CONFIGURE_FLAG"
+          for version in "$PYTHON_314" "$(cat .python-version)"; do
+            archive="$RUNNER_TEMP/cpython-$version.tar.gz"
+            curl --fail --retry 3 --location "https://codeload.github.com/python/cpython/tar.gz/refs/tags/v$version" \
+              --output "$archive"
+            bash tools/check-native.sh "$archive" "$RUNNER_TEMP/collex-native-$version" "$CONFIGURE_FLAG"
+          done
 
   prepare-release:
     name: Select release artifacts
@@ -192,17 +211,20 @@ jobs:
           pattern: dist-*
           merge-multiple: true
           path: dist
-      - name: Test both ARM64 wheels natively
+      - name: Test all ARM64 wheels natively
         shell: bash
         run: |
           test "$(uname -m)" = arm64
           shopt -s nullglob
-          version=$(cat .python-version)
-          for suffix in '' t; do
-            wheels=(dist/*-cp315-cp315"$suffix"-macosx_*_arm64.whl)
-            test "${#wheels[@]}" -eq 1
-            uv run --no-project --isolated --python "$version$suffix" \
-              --with "./${wheels[0]}" --with pytest python -m pytest -q tests
+          for version in "$PYTHON_314" "$(cat .python-version)"; do
+            minor=${version%.*}
+            tag=cp${minor//./}
+            for suffix in '' t; do
+              wheels=(dist/*-"$tag"-"$tag$suffix"-macosx_*_arm64.whl)
+              test "${#wheels[@]}" -eq 1
+              uv run --no-project --isolated --python "$version$suffix" \
+                --with "./${wheels[0]}" --with pytest python -m pytest -q tests
+            done
           done
 
   release:

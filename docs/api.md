@@ -32,6 +32,11 @@ For two native identity operands `A` and `B`, intersection and `isdisjoint()` ta
 
 ## Case-folded containers
 
+On CPython 3.14, `collex` and `collex.casefold` omit `FrozenCaseFoldDict`.
+The references to `FrozenCaseFoldDict` and the built-in `frozendict` below apply
+to CPython 3.15. `CaseFoldMapping`, `CaseFoldDict`, `CaseFoldSet`, and
+`FrozenCaseFoldSet` are available on both versions.
+
 `CaseFoldMapping[VT]` is the common read-only interface for `CaseFoldDict[VT]` and `FrozenCaseFoldDict[VT]`. It extends `collections.abc.Mapping[str, VT]` and is covariant in the value type `VT`. Use it in annotations or in an unparameterized `isinstance(obj, CaseFoldMapping)` check. The underlying mapping can still change.
 
 To implement a custom mapping, supply the abstract `.casefolded` property. It must return a read-only `Mapping[str, VT]` with already folded keys and ordinary case-sensitive lookup. If the contents can change, keep the mapping and its views live. The base class supplies folded lookups, iteration over normalized keys, comparisons and views. Comparing against a custom implementation can take linear extra space to preserve the order of value comparisons.

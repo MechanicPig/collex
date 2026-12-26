@@ -1,3 +1,4 @@
+import sys
 from abc import abstractmethod
 from collections.abc import (
     Container,
@@ -16,20 +17,22 @@ from itertools import repeat
 from reprlib import recursive_repr
 from typing import TYPE_CHECKING, Any, Protocol, Self, TypeVar, cast, overload
 
+from ._compat import _MISSING, DICT_TYPES, AnyDict, Missing
 from .proxy import MappingProxy, SetProxy
+
+if sys.version_info >= (3, 15):
+    from builtins import frozendict
 
 if TYPE_CHECKING:
     from _typeshed import SupportsKeysAndGetItem
 else:
     from collections.abc import Mapping as SupportsKeysAndGetItem
 
-_MISSING = sentinel('_MISSING')
 _DICT_KEYS_TYPE = type({}.keys())
 
 type _Item[VT] = tuple[str, VT]
 type _UpdateSource[VT] = SupportsKeysAndGetItem[str, VT] | Iterable[_Item[VT]]
 type _SetStorage = set[str] | frozenset[str] | KeysView[str]
-type _MappingStorage[VT] = dict[str, VT] | frozendict[str, VT]
 
 
 def _copy_with_storage[T](source: T, storage: object, /) -> T:
@@ -370,9 +373,9 @@ class CaseFoldMapping[VT](Mapping[str, VT]):
         elif isinstance(other, CaseFoldMapping):
             other = other.casefolded
             # Reflected comparison with a proxy can reverse the value operands.
-            if not isinstance(other, (dict, frozendict)):
+            if not isinstance(other, DICT_TYPES):
                 other = dict(other)
-        elif not isinstance(other, (dict, frozendict)):
+        elif not isinstance(other, DICT_TYPES):
             return NotImplemented
         return self._get_folded_mapping() == other
 
@@ -411,7 +414,7 @@ class CaseFoldMapping[VT](Mapping[str, VT]):
         return _CaseFoldValues(self)
 
 
-class _CaseFoldDictBase[VT, S: _MappingStorage[Any]](CaseFoldMapping[VT]):
+class _CaseFoldDictBase[VT, S: AnyDict[str, Any]](CaseFoldMapping[VT]):
     _data: S
 
     def _get_folded_mapping(self) -> S:
@@ -466,7 +469,7 @@ class CaseFoldDict[VT](_CaseFoldDictBase[VT, dict[str, VT]], MutableMapping[str,
             self._data.update(other._data)  # noqa: SLF001
         elif isinstance(other, CaseFoldMapping):
             self._data.update(other.casefolded)
-        elif type(other) is dict or type(other) is frozendict:
+        elif type(other) is dict or (sys.version_info >= (3, 15) and type(other) is frozendict):
             for key, value in other.items():
                 self[key] = value
         else:
@@ -494,7 +497,7 @@ class CaseFoldDict[VT](_CaseFoldDictBase[VT, dict[str, VT]], MutableMapping[str,
     @overload
     def pop[T](self, key: str, /, default: T) -> VT | T: ...
 
-    def pop[T](self, key: str, /, default: T | _MISSING = _MISSING) -> VT | T:
+    def pop[T](self, key: str, /, default: T | Missing = _MISSING) -> VT | T:
         try:
             key = key.casefold()
         except AttributeError, TypeError:
@@ -552,72 +555,74 @@ class CaseFoldDict[VT](_CaseFoldDictBase[VT, dict[str, VT]], MutableMapping[str,
         return f'{type(self).__name__}({self._data!r})'
 
 
-class FrozenCaseFoldDict[VT](_CaseFoldDictBase[VT, frozendict[str, VT]]):
-    """An owned, read-only snapshot with Unicode case-folded key lookup."""
+if sys.version_info >= (3, 15):
 
-    def __new__(cls, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> Self:
-        if cls is FrozenCaseFoldDict and type(other) is cls and not kwargs:
-            return other
-        self = super().__new__(cls)
-        if isinstance(other, FrozenCaseFoldDict) and not kwargs:
-            data = other._data
-        else:
-            if not isinstance(other, CaseFoldDict) or kwargs:
-                other = CaseFoldDict(other, **kwargs)
-            # Pyright 1.1.414 bundles a stale frozendict constructor stub.
-            data = frozendict(other._data)  # noqa: SLF001  # pyright: ignore[reportCallIssue]
-        self._data = data
-        return self
+    class FrozenCaseFoldDict[VT](_CaseFoldDictBase[VT, frozendict[str, VT]]):
+        """An owned, read-only snapshot with Unicode case-folded key lookup."""
 
-    @classmethod
-    def fromkeys[T = None](
-        cls, iterable: Iterable[str], value: T = None, /
-    ) -> FrozenCaseFoldDict[T]:
-        return cast(type[FrozenCaseFoldDict[T]], cls)(zip(iterable, repeat(value)))
+        def __new__(cls, other: _UpdateSource[VT] = (), /, **kwargs: VT) -> Self:
+            if cls is FrozenCaseFoldDict and type(other) is cls and not kwargs:
+                return other
+            self = super().__new__(cls)
+            if isinstance(other, FrozenCaseFoldDict) and not kwargs:
+                data = other._data
+            else:
+                if not isinstance(other, CaseFoldDict) or kwargs:
+                    other = CaseFoldDict(other, **kwargs)
+                # Pyright 1.1.414 bundles a stale frozendict constructor stub.
+                data = frozendict(other._data)  # noqa: SLF001  # pyright: ignore[reportCallIssue]
+            self._data = data
+            return self
 
-    @property
-    def casefolded(self) -> frozendict[str, VT]:
-        """The underlying mapping with case-folded keys."""
-        return self._data
+        @classmethod
+        def fromkeys[T = None](
+            cls, iterable: Iterable[str], value: T = None, /
+        ) -> FrozenCaseFoldDict[T]:
+            return cast(type[FrozenCaseFoldDict[T]], cls)(zip(iterable, repeat(value)))
 
-    def __hash__(self, /) -> int:
-        return hash(self._data)
+        @property
+        def casefolded(self) -> frozendict[str, VT]:
+            """The underlying mapping with case-folded keys."""
+            return self._data
 
-    def copy(self, /) -> Self:
-        return self if type(self) is FrozenCaseFoldDict else type(self)(self)
+        def __hash__(self, /) -> int:
+            return hash(self._data)
 
-    def _merge[T](
-        self, left: Mapping[str, VT | T], right: Mapping[str, VT | T]
-    ) -> FrozenCaseFoldDict[VT | T]:
-        merged: CaseFoldDict[VT | T] = CaseFoldDict(left)
-        merged.update(right)
-        return cast(type[FrozenCaseFoldDict[VT | T]], type(self))(merged)
+        def copy(self, /) -> Self:
+            return self if type(self) is FrozenCaseFoldDict else type(self)(self)
 
-    @overload
-    def __or__(self, other: Mapping[str, VT], /) -> Self: ...
+        def _merge[T](
+            self, left: Mapping[str, VT | T], right: Mapping[str, VT | T]
+        ) -> FrozenCaseFoldDict[VT | T]:
+            merged: CaseFoldDict[VT | T] = CaseFoldDict(left)
+            merged.update(right)
+            return cast(type[FrozenCaseFoldDict[VT | T]], type(self))(merged)
 
-    @overload
-    def __or__[T](self, other: Mapping[str, T], /) -> FrozenCaseFoldDict[VT | T]: ...
+        @overload
+        def __or__(self, other: Mapping[str, VT], /) -> Self: ...
 
-    def __or__[T](self, other: Mapping[str, T], /) -> FrozenCaseFoldDict[VT | T]:
-        if not isinstance(other, Mapping):
-            return NotImplemented
-        return self._merge(self, other)
+        @overload
+        def __or__[T](self, other: Mapping[str, T], /) -> FrozenCaseFoldDict[VT | T]: ...
 
-    @overload
-    def __ror__(self, other: Mapping[str, VT], /) -> Self: ...
+        def __or__[T](self, other: Mapping[str, T], /) -> FrozenCaseFoldDict[VT | T]:
+            if not isinstance(other, Mapping):
+                return NotImplemented
+            return self._merge(self, other)
 
-    @overload
-    def __ror__[T](self, other: Mapping[str, T], /) -> FrozenCaseFoldDict[VT | T]: ...
+        @overload
+        def __ror__(self, other: Mapping[str, VT], /) -> Self: ...
 
-    def __ror__[T](self, other: Mapping[str, T], /) -> FrozenCaseFoldDict[VT | T]:
-        if not isinstance(other, Mapping):
-            return NotImplemented
-        return self._merge(other, self)
+        @overload
+        def __ror__[T](self, other: Mapping[str, T], /) -> FrozenCaseFoldDict[VT | T]: ...
 
-    @recursive_repr()
-    def __repr__(self) -> str:
-        return f'{type(self).__name__}{repr(self._data).removeprefix("frozendict")}'
+        def __ror__[T](self, other: Mapping[str, T], /) -> FrozenCaseFoldDict[VT | T]:
+            if not isinstance(other, Mapping):
+                return NotImplemented
+            return self._merge(other, self)
+
+        @recursive_repr()
+        def __repr__(self) -> str:
+            return f'{type(self).__name__}{repr(self._data).removeprefix("frozendict")}'
 
 
 class _CaseFoldKeysOperations(_CaseFoldSetOperations[KeysView[str]]):

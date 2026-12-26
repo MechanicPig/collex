@@ -2,10 +2,9 @@ from collections.abc import Callable, ItemsView, Iterable, Iterator, KeysView, M
 from reprlib import recursive_repr
 from typing import Any, Self, cast, overload
 
+from ._compat import _MISSING, Missing
 from ._ordered import OrderedDict  # pyright: ignore[reportMissingModuleSource]
 from .proxy import MappingProxy
-
-_MISSING = sentinel('_MISSING')
 
 
 class KeyedDict[KT, VT](Mapping[KT, VT]):
@@ -143,7 +142,7 @@ class KeyedDict[KT, VT](Mapping[KT, VT]):
     @overload
     def pop[T](self, key: KT, /, default: T) -> VT | T: ...
 
-    def pop[T](self, key: KT, /, default: T | _MISSING = _MISSING) -> VT | T:
+    def pop[T](self, key: KT, /, default: T | Missing = _MISSING) -> VT | T:
         if default is _MISSING:
             return self._data.pop(key)
         return self._data.pop(key, default)
@@ -199,7 +198,7 @@ class KeyedOrderedDict[KT, VT](KeyedDict[KT, VT]):
     @overload
     def peek_before[T](self, anchor: KT, default: T, /) -> KT | T: ...
 
-    def peek_before[T](self, anchor: KT, default: T | _MISSING = _MISSING, /) -> KT | T:
+    def peek_before[T](self, anchor: KT, default: T | Missing = _MISSING, /) -> KT | T:
         if default is _MISSING:
             return self._data.peek_before(anchor)
         return self._data.peek_before(anchor, default)
@@ -210,7 +209,7 @@ class KeyedOrderedDict[KT, VT](KeyedDict[KT, VT]):
     @overload
     def peek_after[T](self, anchor: KT, default: T, /) -> KT | T: ...
 
-    def peek_after[T](self, anchor: KT, default: T | _MISSING = _MISSING, /) -> KT | T:
+    def peek_after[T](self, anchor: KT, default: T | Missing = _MISSING, /) -> KT | T:
         if default is _MISSING:
             return self._data.peek_after(anchor)
         return self._data.peek_after(anchor, default)

@@ -143,6 +143,35 @@ odict_index_is_current(OrderedDictObject *self)
     return self->od_resize_sentinel == keys && self->od_nodes_size == DK_SIZE(keys);
 }
 
+/* A rich comparison can suspend the critical section. Keep the key alive
+   and reject order changes before the caller uses the node again. */
+static inline int
+odict_node_matches(OrderedDictObject *self, OrderedDictNode *node,
+                   PyObject *key, Py_hash_t hash)
+{
+    if (node->key == key) {
+        return 1;
+    }
+    if (node->hash != hash) {
+        return 0;
+    }
+    if (PyUnicode_CheckExact(node->key) && PyUnicode_CheckExact(key)) {
+        return PyUnicode_Equal(node->key, key);
+    }
+    size_t version = odict_version(self);
+    PyObject *stored = Py_NewRef(node->key);
+    int equal = PyObject_RichCompareBool(stored, key, Py_EQ);
+    Py_DECREF(stored);
+    if (equal >= 0 && version != odict_version(self)) {
+        PyErr_SetString(PyExc_RuntimeError, "OrderedDict mutated during lookup");
+        return -1;
+    }
+    return equal;
+}
+
+/* Probe the backing dict's slots using the node index for keys and hashes.
+   _Py_dict_lookup is not exported on 3.14. On free-threaded 3.15 it can
+   retain the keys table across a comparison that needs to replace it. */
 static OrderedDictNode *
 odict_find_node_hash(OrderedDictObject *self, PyObject *key, Py_hash_t hash,
                      Py_ssize_t *index_out)
@@ -150,31 +179,39 @@ odict_find_node_hash(OrderedDictObject *self, PyObject *key, Py_hash_t hash,
     if (ODICT_EMPTY(self)) {
         return NULL;
     }
+restart:
     if (!odict_index_is_current(self) && odict_resize(self) < 0) {
         return NULL;
     }
 
-    size_t version = odict_version(self);
-    PyObject *value;
-    Py_ssize_t index = _Py_dict_lookup(&self->od_dict, key, hash, &value);
-    if (index == DKIX_ERROR) {
-        return NULL;
+    PyDictKeysObject *keys = self->od_dict.ma_keys;
+    size_t perturb = (size_t)hash;
+    size_t mask = (size_t)DK_SIZE(keys) - 1;
+    for (size_t slot = perturb & mask; ; slot = odict_dict_next_slot(slot, &perturb, mask)) {
+        Py_ssize_t index = odict_dict_index_at(keys, slot);
+        if (index == DKIX_EMPTY) {
+            return NULL;
+        }
+        OrderedDictNode *node = index >= 0 ? self->od_nodes[index] : NULL;
+        if (node == NULL) {
+            continue;
+        }
+        int equal = odict_node_matches(self, node, key, hash);
+        if (equal < 0) {
+            return NULL;
+        }
+        /* A callback can replace the table without changing order. */
+        if (keys != self->od_dict.ma_keys) {
+            goto restart;
+        }
+        if (!equal) {
+            continue;
+        }
+        if (index_out != NULL) {
+            *index_out = index;
+        }
+        return node;
     }
-    if (version != odict_version(self)) {
-        PyErr_SetString(PyExc_RuntimeError, "OrderedDict mutated during lookup");
-        return NULL;
-    }
-    if (index < 0) {
-        return NULL;
-    }
-    /* A callback may have changed the representation without changing order. */
-    if (!odict_index_is_current(self) && odict_resize(self) < 0) {
-        return NULL;
-    }
-    if (index_out != NULL) {
-        *index_out = index;
-    }
-    return self->od_nodes[index];
 }
 
 static OrderedDictNode *
@@ -377,7 +414,7 @@ odict_or(PyObject *left, PyObject *right)
         type = Py_TYPE(right);
         other = left;
     }
-    if (!PyAnyDict_Check(other)) {
+    if (!collex_anydict_check(other)) {
         Py_RETURN_NOTIMPLEMENTED;
     }
     PyObject *new = PyObject_CallOneArg((PyObject*)type, left);
@@ -557,7 +594,7 @@ odict_pop_query(OrderedDictObject *self, OrderedDictNode *node, Py_ssize_t index
     assert(index >= 0);
     *value = Py_NewRef(DK_IS_UNICODE(keys) ? DK_UNICODE_ENTRIES(keys)[index].me_value :
                                            DK_ENTRIES(keys)[index].me_value);
-    _PyDict_NotifyEvent(PyDict_EVENT_DELETED, &self->od_dict, key, NULL);
+    odict_dict_notify_deleted(&self->od_dict, key);
     odict_dict_remove_slot(&self->od_dict, slot, index);
     odict_delete_node(self, node, index);
     Py_DECREF(stored_key);
@@ -630,7 +667,7 @@ odict_pop_node_known_hash(OrderedDictObject *self, OrderedDictNode *node)
     }
     Py_ssize_t index = odict_dict_find_entry(self->od_dict.ma_keys, key, hash);
     assert(index >= 0);
-    if (_PyDict_DelItem_KnownHash_LockHeld(mapping, key, hash) < 0) {
+    if (odict_dict_delitem_known_hash(mapping, key, hash) < 0) {
         Py_DECREF(value);
         return NULL;
     }
@@ -852,8 +889,8 @@ odict_fromkeys(PyObject *type, PyObject *const *args, Py_ssize_t nargs, PyObject
 {
     PyObject *iterable, *value = Py_None;
     static const char *const keywords[] = {"iterable", "value", NULL};
-    if (!PyArg_ParseArrayAndKeywords(args, nargs, kwnames, "O|O:fromkeys", keywords,
-                                    &iterable, &value)) {
+    static _PyArg_Parser parser = {.format = "O|O:fromkeys", .keywords = keywords};
+    if (!collex_parse_keywords(args, nargs, kwnames, &parser, &iterable, &value)) {
         return NULL;
     }
     return OrderedDict_fromkeys_impl((PyTypeObject *)type, iterable, value);
@@ -864,8 +901,8 @@ odict_setdefault(PyObject *op, PyObject *const *args, Py_ssize_t nargs, PyObject
 {
     PyObject *key, *value = Py_None;
     static const char *const keywords[] = {"key", "default", NULL};
-    if (!PyArg_ParseArrayAndKeywords(args, nargs, kwnames, "O|O:setdefault", keywords,
-                                    &key, &value)) {
+    static _PyArg_Parser parser = {.format = "O|O:setdefault", .keywords = keywords};
+    if (!collex_parse_keywords(args, nargs, kwnames, &parser, &key, &value)) {
         return NULL;
     }
     return OrderedDict_setdefault_impl(ODICT_CAST(op), key, value);
@@ -876,7 +913,8 @@ odict_pop(PyObject *op, PyObject *const *args, Py_ssize_t nargs, PyObject *kwnam
 {
     PyObject *key, *value = NULL;
     static const char *const keywords[] = {"key", "default", NULL};
-    if (!PyArg_ParseArrayAndKeywords(args, nargs, kwnames, "O|O:pop", keywords, &key, &value)) {
+    static _PyArg_Parser parser = {.format = "O|O:pop", .keywords = keywords};
+    if (!collex_parse_keywords(args, nargs, kwnames, &parser, &key, &value)) {
         return NULL;
     }
     return OrderedDict_pop_impl(ODICT_CAST(op), key, value);
@@ -887,7 +925,8 @@ odict_popitem(PyObject *op, PyObject *const *args, Py_ssize_t nargs, PyObject *k
 {
     int last = 1;
     static const char *const keywords[] = {"last", NULL};
-    if (!PyArg_ParseArrayAndKeywords(args, nargs, kwnames, "|p:popitem", keywords, &last)) {
+    static _PyArg_Parser parser = {.format = "|p:popitem", .keywords = keywords};
+    if (!collex_parse_keywords(args, nargs, kwnames, &parser, &last)) {
         return NULL;
     }
     return OrderedDict_popitem_impl(ODICT_CAST(op), last);
@@ -912,8 +951,8 @@ odict_move_to_end(PyObject *op, PyObject *const *args, Py_ssize_t nargs, PyObjec
     }
     else {
         static const char *const keywords[] = {"key", "last", NULL};
-        if (!PyArg_ParseArrayAndKeywords(args, nargs, kwnames, "O|p:move_to_end",
-                                        keywords, &key, &last)) {
+        static _PyArg_Parser parser = {.format = "O|p:move_to_end", .keywords = keywords};
+        if (!collex_parse_keywords(args, nargs, kwnames, &parser, &key, &last)) {
             return NULL;
         }
     }
@@ -1111,7 +1150,7 @@ static PyObject *
 odict_peek_before(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *key, *default_value = NULL;
-    if (!PyArg_ParseArray(args, nargs, "O|O:peek_before", &key, &default_value)) {
+    if (!collex_parse_args(args, nargs, "O|O:peek_before", &key, &default_value)) {
         return NULL;
     }
     return odict_neighbor_key(op, key, default_value, 1);
@@ -1121,7 +1160,7 @@ static PyObject *
 odict_peek_after(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *key, *default_value = NULL;
-    if (!PyArg_ParseArray(args, nargs, "O|O:peek_after", &key, &default_value)) {
+    if (!collex_parse_args(args, nargs, "O|O:peek_after", &key, &default_value)) {
         return NULL;
     }
     return odict_neighbor_key(op, key, default_value, 0);
@@ -1132,7 +1171,7 @@ odict_rename_key_lock_held(PyObject *op, PyObject *const *args, Py_ssize_t nargs
 {
     PyObject *old_key, *new_key;
     OrderedDictObject *self = ODICT_CAST(op);
-    if (!PyArg_ParseArray(args, nargs, "OO:rename_key", &old_key, &new_key) ||
+    if (!collex_parse_args(args, nargs, "OO:rename_key", &old_key, &new_key) ||
         odict_begin_mutation(self) < 0) {
         return NULL;
     }
@@ -1182,7 +1221,7 @@ odict_rename_key_lock_held(PyObject *op, PyObject *const *args, Py_ssize_t nargs
     /* The insertion succeeded and the old entry is still present. The guard
        prevents collex mutations while dict watchers inspect the deletion. */
     removed_key = node->key;
-    _PyDict_NotifyEvent(PyDict_EVENT_DELETED, &self->od_dict, removed_key, NULL);
+    odict_dict_notify_deleted(&self->od_dict, removed_key);
 
     /* Insertion can resize. Resolve the canonical slot in the new table. */
     PyDictKeysObject *keys = self->od_dict.ma_keys;
@@ -1190,8 +1229,11 @@ odict_rename_key_lock_held(PyObject *op, PyObject *const *args, Py_ssize_t nargs
     Py_ssize_t old_index = odict_dict_find_entry_at(keys, node->key, node->hash, &slot);
     assert(old_index >= 0);
     Py_ssize_t new_index = keys->dk_nentries - 1;
-    hash = DK_IS_UNICODE(keys) ? PyUnstable_Unicode_GET_CACHED_HASH(new_key) :
-                               DK_ENTRIES(keys)[new_index].me_hash;
+    /* Exact strings retain their preflight hash. Other keys may have
+       returned a different hash during insertion. */
+    if (!DK_IS_UNICODE(keys)) {
+        hash = DK_ENTRIES(keys)[new_index].me_hash;
+    }
     odict_dict_remove_slot(&self->od_dict, slot, old_index);
     node->key = Py_NewRef(new_key);
     node->hash = hash;
@@ -1224,7 +1266,8 @@ odict_swap_lock_held(PyObject *op, PyObject *const *args, Py_ssize_t nargs)
 {
     PyObject *first, *second;
     OrderedDictObject *od = ODICT_CAST(op);
-    if (!PyArg_ParseArray(args, nargs, "OO:swap", &first, &second) || odict_begin_mutation(od) < 0) {
+    if (!collex_parse_args(args, nargs, "OO:swap", &first, &second) ||
+        odict_begin_mutation(od) < 0) {
         return NULL;
     }
     OrderedDictNode *a = odict_find_node(od, first, NULL);
@@ -1457,7 +1500,7 @@ odict_richcompare_lock_held(PyObject *self, PyObject *other, int op)
 static PyObject *
 odict_richcompare(PyObject *self, PyObject *other, int op)
 {
-    if (!OrderedDict_Check(self) || !PyAnyDict_Check(other) || (op != Py_EQ && op != Py_NE)) {
+    if (!OrderedDict_Check(self) || !collex_anydict_check(other) || (op != Py_EQ && op != Py_NE)) {
         Py_RETURN_NOTIMPLEMENTED;
     }
     if (!OrderedDict_Check(other)) {
@@ -1872,7 +1915,7 @@ odictiter_new(OrderedDictObject *od, int kind)
     int reversed = kind & ODICT_ITER_REVERSED;
     PyObject *result = NULL;
     if ((kind & ODICT_ITER_ITEMS) == ODICT_ITER_ITEMS) {
-        result = _PyTuple_FromPair(Py_None, Py_None);
+        result = itemsiter_pair_steal(Py_NewRef(Py_None), Py_NewRef(Py_None));
         if (result == NULL) {
             return NULL;
         }
@@ -2177,7 +2220,7 @@ static int
 odict_merge(PyObject *self, PyObject *other)
 {
     int res = 0;
-    if (PyAnyDict_CheckExact(other)) {
+    if (collex_anydict_check_exact(other)) {
         /* The receiver can mutate the source during assignment. */
         PyObject *items = PyDict_Items(other);
         if (items == NULL) {

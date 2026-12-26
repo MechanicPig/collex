@@ -12,6 +12,8 @@ from typing import Self, final, overload, type_check_only
 
 from _typeshed import SupportsKeysAndGetItem
 
+from .._compat import AnyDict
+
 type _Source[KT, VT] = SupportsKeysAndGetItem[KT, VT] | Iterable[tuple[KT, VT]]
 type _SetOperand[T] = set[T] | frozenset[T] | IdentitySet[T] | iddict_keys[T, object]
 
@@ -80,12 +82,10 @@ class IdentityDict[KT, VT](MutableMapping[KT, VT]):
     @overload
     def fromkeys[T, S](cls, keys: Iterable[T], value: S, /) -> IdentityDict[T, S]: ...
     @overload
-    def __or__(
-        self, other: dict[KT, VT] | frozendict[KT, VT] | IdentityDict[KT, VT], /
-    ) -> Self: ...
+    def __or__(self, other: AnyDict[KT, VT] | IdentityDict[KT, VT], /) -> Self: ...
     @overload
     def __or__[T1, T2](
-        self, other: dict[T1, T2] | frozendict[T1, T2] | IdentityDict[T1, T2], /
+        self, other: AnyDict[T1, T2] | IdentityDict[T1, T2], /
     ) -> IdentityDict[KT | T1, VT | T2]: ...
     def __ror__[T1, T2](self, other: IdentityDict[T1, T2], /) -> IdentityDict[T1 | KT, T2 | VT]: ...
     def __ior__(self, other: _Source[KT, VT], /) -> Self: ...

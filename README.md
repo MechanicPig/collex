@@ -1,10 +1,13 @@
 # collex
 
-Containers for standard and free-threaded CPython 3.15. Support is limited to
+Containers for standard and free-threaded CPython 3.14 and 3.15. Support is limited to
 the main interpreter. Importing `collex` on free-threaded CPython
-keeps the GIL disabled. The native extensions use CPython layouts and are built
-for each ABI. The release workflow builds `cp315-cp315` and `cp315-cp315t` wheels
-alongside one source distribution. Development and native validation use CPython 3.15.2.
+keeps the GIL disabled. Both versions share one source distribution.
+The native extensions use CPython layouts, so each platform gets separate wheels
+for `cp314-cp314`, `cp314-cp314t`, `cp315-cp315`, and `cp315-cp315t`.
+
+`FrozenCaseFoldDict` requires the built-in `frozendict` introduced in Python 3.15.
+All other public types, including `FrozenCaseFoldSet`, are available on both versions.
 
 Native containers synchronize access to their storage. Iteration over a changing
 container can raise `RuntimeError`. Use application-level locking when operations
@@ -71,7 +74,7 @@ assert route.mapping['CAMP'] == 'camp'  # Live, read-only view.
 ### Case-folded keys and members
 
 ```python
-from collex import CaseFoldDict, CaseFoldMapping, CaseFoldSet, FrozenCaseFoldDict, FrozenCaseFoldSet
+from collex import CaseFoldDict, CaseFoldMapping, CaseFoldSet, FrozenCaseFoldSet
 
 
 def lookup(labels: CaseFoldMapping[int], name: str) -> int:
@@ -88,11 +91,18 @@ members = CaseFoldSet(['Straße'])
 assert 'STRASSE' in members
 assert 'strasse' in members.casefolded  # Canonical member lookup.
 
-frozen_labels = FrozenCaseFoldDict(labels)
-assert lookup(frozen_labels, 'STRASSE') == 1
 frozen_members = FrozenCaseFoldSet(members)
-assert isinstance(frozen_labels.casefolded, frozendict)
 assert isinstance(frozen_members.casefolded, frozenset)
+```
+
+On Python 3.15, use `FrozenCaseFoldDict` for a shallow snapshot of a mapping.
+
+```python
+from collex import FrozenCaseFoldDict
+
+frozen_labels = FrozenCaseFoldDict({'Straße': 1})
+assert frozen_labels['STRASSE'] == 1
+assert isinstance(frozen_labels.casefolded, frozendict)
 ```
 
 ### Read-only proxies
@@ -179,9 +189,12 @@ To build from source, install a C compiler compatible with your CPython distribu
 For local development, run `uv sync --frozen` and `uv run pytest`. The editable
 install keeps compiled extensions under `build/`. After changing C sources or
 adding package files, rerun `uv sync --frozen --reinstall-package collex`.
+The default interpreter is pinned in `.python-version`. To test another build in
+an isolated environment, run `uv run --isolated --frozen --python 3.14t pytest`.
+Use `3.14`, `3.14t`, `3.15`, or `3.15t` to select the runtime.
 
 Build a wheel and source distribution with `uv build --out-dir build/dist`.
-Linux CI also runs the tests on CPython debug and against native extensions
-built with ASan and UBSan.
+Linux CI runs both minor versions on standard and free-threaded debug builds.
+It also tests extensions built with ASan and UBSan on the standard builds.
 See [native safety and validation](docs/native-safety.md) for the assumptions
 behind the C implementations and the local validation command.

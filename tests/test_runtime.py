@@ -133,6 +133,37 @@ def test_native_scans_lock_both_owners() -> None:
             future.result(timeout=20)
 
 
+@pytest.mark.parametrize('anchor', ['old', 42])
+def test_ordered_lookup_rejects_replaced_nodes_after_equality(anchor: str | int) -> None:
+    entered = Event()
+    release = Event()
+
+    class Query:
+        def __hash__(self) -> int:
+            return hash(anchor)
+
+        def __eq__(self, other: object) -> bool:
+            if other != anchor:
+                return False
+            entered.set()
+            assert release.wait(10)
+            return True
+
+    mapping = OrderedDict[object, int]([(anchor, 1), ('next', 2)])
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(mapping.peek_after, Query())
+        try:
+            assert entered.wait(10)
+            mapping.clear()
+            mapping.update((i, i) for i in range(100, 200))
+        finally:
+            release.set()
+        with pytest.raises(RuntimeError, match='mutated during lookup'):
+            future.result(timeout=10)
+    assert list(mapping.items()) == [(i, i) for i in range(100, 200)]
+    assert mapping.peek_after(100) == 101
+
+
 @pytest.mark.skipif(not IS_FREE_THREADED, reason='requires a free-threaded build')
 def test_ordered_mutation_remains_guarded_during_hash_callback() -> None:
     assert not sys._is_gil_enabled()

@@ -1,19 +1,34 @@
-/* Private dict access for the CPython 3.15 OrderedDict port.
+/* Private dict access for the CPython OrderedDict port.
  * The index reader and perturbation probe follow Objects/dictobject.c.
  * Copyright and license notices are in LICENSE.cpython.
  */
 #ifndef COLLEX_ORDERED_H
 #define COLLEX_ORDERED_H
 
-#if PY_MAJOR_VERSION != 3 || PY_MINOR_VERSION != 15
-#  error "This OrderedDict adapter requires CPython 3.15"
-#endif
+#include "compat.h"
 
 /* Python.h was included as an extension. Enable internal declarations only
-   while including the layout and exported lookup used by this adapter. */
+   while including the dict layouts and operations used by this adapter. */
 #define Py_BUILD_CORE
 #include "internal/pycore_dict.h"
 #undef Py_BUILD_CORE
+
+static inline void
+odict_dict_notify_deleted(PyDictObject *dict, PyObject *key)
+{
+#if PY_MINOR_VERSION == 14
+    _PyDict_NotifyEvent(PyInterpreterState_Get(), PyDict_EVENT_DELETED, dict, key, NULL);
+#else
+    _PyDict_NotifyEvent(PyDict_EVENT_DELETED, dict, key, NULL);
+#endif
+}
+
+/* Only 3.15 exports the lock-held deletion entry point. */
+#if PY_MINOR_VERSION == 14
+#  define odict_dict_delitem_known_hash _PyDict_DelItem_KnownHash
+#else
+#  define odict_dict_delitem_known_hash _PyDict_DelItem_KnownHash_LockHeld
+#endif
 
 static inline Py_ssize_t
 odict_dict_index_at(const PyDictKeysObject *keys, size_t slot)
@@ -26,6 +41,13 @@ odict_dict_index_at(const PyDictKeysObject *keys, size_t slot)
 #endif
         default: return ((const int32_t *)keys->dk_indices)[slot];
     }
+}
+
+static inline size_t
+odict_dict_next_slot(size_t slot, size_t *perturb, size_t mask)
+{
+    *perturb >>= 5;
+    return (slot * 5 + *perturb + 1) & mask;
 }
 
 /* Find a canonical node key by identity, without hashing or comparing Python
@@ -60,8 +82,7 @@ odict_dict_find_entry_at(PyDictKeysObject *keys, PyObject *key, Py_hash_t hash,
                 return index;
             }
         }
-        perturb >>= 5;
-        slot = (slot * 5 + perturb + 1) & mask;
+        slot = odict_dict_next_slot(slot, &perturb, mask);
     }
 }
 

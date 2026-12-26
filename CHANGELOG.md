@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Support standard and free-threaded CPython 3.14 alongside 3.15. `FrozenCaseFoldDict` remains available on 3.15 only because it uses the built-in `frozendict`.
+- Fix an assertion failure on free-threaded CPython debug builds when a key comparison during an `OrderedDict` neighbor lookup updates or clears the mapping.
+
 ## 0.5.0 - 2026-12-25
 
 - Expose `CaseFoldMapping[VT]` as the abstract base of `CaseFoldDict` and `FrozenCaseFoldDict`. Custom mappings can implement `.casefolded` to inherit case-folded lookups and views.

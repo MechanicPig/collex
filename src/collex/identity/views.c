@@ -188,7 +188,7 @@ iddictiter_new(IdentityDictObject *mapping, enum iddictview_kind kind, int rever
 {
     PyObject *result = NULL;
     if (kind == IDDICT_ITEMS) {
-        result = _PyTuple_FromPair(Py_None, Py_None);
+        result = itemsiter_pair_steal(Py_NewRef(Py_None), Py_NewRef(Py_None));
         if (result == NULL) {
             return NULL;
         }
